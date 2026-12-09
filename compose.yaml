@@ -5,6 +5,8 @@ services:
   metalclaw:
     build: .
     restart: unless-stopped
+    # Reported by the system_info tool; without it the bot sees a random container ID.
+    hostname: ${METALCLAW_HOSTNAME:-metalclaw}
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
