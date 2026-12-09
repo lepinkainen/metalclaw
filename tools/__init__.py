@@ -32,6 +32,7 @@ from .memory_tools import (
     set_user_preference,
 )
 from .search import read_note, search_vault
+from .system_info import system_info
 from .trains import train_departures
 from .weather import weather
 from .wilma import (
@@ -70,6 +71,7 @@ __all__ = [
     "search_conversation_history",
     "search_vault",
     "set_user_preference",
+    "system_info",
     "train_departures",
     "weather",
 ]

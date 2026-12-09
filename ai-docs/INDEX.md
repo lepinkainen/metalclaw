@@ -57,6 +57,7 @@ tools/mail.py     783   Fastmail JMAP list/read/check/labels
 tools/manual.py   193   manual page lookup
 tools/memory_tools 120  five memory mutator/reader tools
 tools/search.py    75   search_vault, read_note
+tools/system_info.py 85 system_info (host snapshot via psutil)
 tools/trains.py   133   train_departures
 tools/weather.py  148
 tools/wilma.py    247   list_wilma_messages, read_wilma_message, find_wilma_message, list_wilma_news, read_wilma_news
