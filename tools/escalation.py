@@ -4,9 +4,17 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from config import get_config
+from messages import ToolResultMessage, UserMessage
 from registry import tool
 
 log = logging.getLogger(__name__)
+
+_ESCALATION_NOTE = (
+    "A smaller local assistant escalated this turn to you. Answer the user's "
+    "latest request; your reply is handed back to the local assistant.\n"
+    "Escalation reason: {reason}\n"
+    "Local assistant's restatement of the request: {query}"
+)
 
 
 class _EscalateArgs(BaseModel):
@@ -43,7 +51,16 @@ def escalate_to_big_model(query: str, reason: str) -> dict[str, Any]:
         # Canonical history: the cloud provider serialises it itself, tool
         # rounds from the local model included.
         sub = snapshot.snapshot()
-        sub.append_user(f"[escalation: {reason}] {query}")
+        if sub.history and isinstance(sub.history[-1], UserMessage | ToolResultMessage):
+            # The snapshot is taken before each local provider call, so it
+            # already ends with the user's message (or this turn's tool
+            # results). Another user turn would repeat the question; carry the
+            # local model's restatement and reason in the system prompt.
+            sub.system = (
+                f"{sub.system}\n\n{_ESCALATION_NOTE.format(reason=reason, query=query)}"
+            )
+        else:
+            sub.append_user(f"[escalation: {reason}] {query}")
 
     # Older tool results are capped on the way out; the latest round (the
     # one that likely prompted the escalation) is forwarded whole.

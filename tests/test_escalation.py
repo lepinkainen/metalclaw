@@ -26,6 +26,7 @@ def test_escalate_routes_through_provider(cfg_file, write_config, monkeypatch):
         def chat_once(self, messages, tools_, system):
             captured["tools"] = list(tools_)
             captured["messages"] = list(messages)
+            captured["system"] = system
             return AssistantMessage(
                 text="cloud says hi",
                 tool_calls=[],
@@ -55,11 +56,10 @@ def test_escalate_routes_through_provider(cfg_file, write_config, monkeypatch):
     assert "escalate_to_big_model" not in tool_names, "recursion guard failed"
     assert "roll_die" in tool_names
 
-    user_contents = [
-        m.content for m in captured["messages"] if isinstance(m, UserMessage)
-    ]
-    assert any("earlier turn" in c for c in user_contents), "session snapshot missing"
-    assert any("hard one" in c and "too hard" in c for c in user_contents)
+    # The snapshot already ends with the user's message: it is sent once, and
+    # the restated query + reason travel in the system prompt instead.
+    assert captured["messages"] == [UserMessage("earlier turn")]
+    assert "hard one" in captured["system"] and "too hard" in captured["system"]
 
 
 def test_escalate_with_no_active_session(cfg_file, write_config, monkeypatch):
@@ -188,6 +188,7 @@ def test_escalation_after_tool_round_sees_tool_result(
 
         def chat_once(self, messages, tools_, system):
             big_seen["messages"] = list(messages)
+            big_seen["system"] = system
             return AssistantMessage(
                 text="big answer",
                 tool_calls=[],
@@ -239,6 +240,7 @@ def test_escalation_after_tool_round_sees_tool_result(
         and any(tc.name == "escalate_to_big_model" for tc in m.tool_calls)
         for m in seen
     )
-    assert (
-        isinstance(seen[-1], UserMessage) and "interpret the roll" in seen[-1].content
-    )
+    # The history ends with this turn's tool result; no second user message.
+    assert isinstance(seen[-1], ToolResultMessage)
+    assert sum(isinstance(m, UserMessage) for m in seen) == 1
+    assert "interpret the roll" in big_seen["system"]
