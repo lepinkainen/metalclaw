@@ -57,9 +57,11 @@ def test_escalate_routes_through_provider(cfg_file, write_config, monkeypatch):
     assert "roll_die" in tool_names
 
     # The snapshot already ends with the user's message: it is sent once, and
-    # the restated query + reason travel in the system prompt instead.
+    # the model-generated query/reason never reach the system prompt.
     assert captured["messages"] == [UserMessage("earlier turn")]
-    assert "hard one" in captured["system"] and "too hard" in captured["system"]
+    assert "escalated this turn" in captured["system"]
+    assert "hard one" not in captured["system"]
+    assert "too hard" not in captured["system"]
 
 
 def test_escalate_with_no_active_session(cfg_file, write_config, monkeypatch):
@@ -243,4 +245,4 @@ def test_escalation_after_tool_round_sees_tool_result(
     # The history ends with this turn's tool result; no second user message.
     assert isinstance(seen[-1], ToolResultMessage)
     assert sum(isinstance(m, UserMessage) for m in seen) == 1
-    assert "interpret the roll" in big_seen["system"]
+    assert "interpret the roll" not in big_seen["system"]

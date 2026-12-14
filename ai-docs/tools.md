@@ -131,7 +131,7 @@ Currently: `train`, `weather`, `mail`, `search`, `wilma`. Both frontends dispatc
 `escalate_to_big_model(query, reason)`:
 1. Disabled if `cfg.escalation_enabled=False` → returns `{status: disabled}`.
 2. Reads `chat_loop._active_session.get()` (ContextVar, a scope-less `Session` copy): system + completed exchanges of the current turn, including earlier tool results from this turn, excluding the in-flight escalate call.
-3. `sub = snapshot.snapshot()`. The snapshot is taken before each local provider call, so it normally already ends with the user's message or this turn's tool results: then `reason` + `query` go into `sub.system` (`_ESCALATION_NOTE`) and no user message is added, so the big model never sees the question twice. Only when the snapshot ends with an assistant message (or there is no active session) is `[escalation: {reason}] {query}` appended as a user turn.
+3. `sub = snapshot.snapshot()`. The snapshot is taken before each local provider call, so it normally already ends with the user's message or this turn's tool results: then a fixed `_ESCALATION_NOTE` is appended to `sub.system` and no user message is added, so the big model never sees the question twice. `reason`/`query` are model-generated (possibly steered by untrusted mail/vault/MCP content) and are deliberately never put in the system prompt. Only when the snapshot ends with an assistant message (or there is no active session) is `[escalation: {reason}] {query}` appended as a user turn.
 4. Calls `chat_loop._chat_with_provider(big, sub, exclude_tools={"escalate_to_big_model"})` — recursion-prevented; `sub.commit` is in-memory (no scope).
 5. Returns `{"status":"ok","model":"<provider>:<model>","reason","reply"}`.
 

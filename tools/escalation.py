@@ -9,11 +9,12 @@ from registry import tool
 
 log = logging.getLogger(__name__)
 
+# Fixed text only: query/reason are model-generated (and the local model may
+# have read untrusted mail/vault/MCP content), so they never reach the system
+# prompt.
 _ESCALATION_NOTE = (
     "A smaller local assistant escalated this turn to you. Answer the user's "
-    "latest request; your reply is handed back to the local assistant.\n"
-    "Escalation reason: {reason}\n"
-    "Local assistant's restatement of the request: {query}"
+    "latest request; your reply is handed back to the local assistant."
 )
 
 
@@ -54,11 +55,9 @@ def escalate_to_big_model(query: str, reason: str) -> dict[str, Any]:
         if sub.history and isinstance(sub.history[-1], UserMessage | ToolResultMessage):
             # The snapshot is taken before each local provider call, so it
             # already ends with the user's message (or this turn's tool
-            # results). Another user turn would repeat the question; carry the
-            # local model's restatement and reason in the system prompt.
-            sub.system = (
-                f"{sub.system}\n\n{_ESCALATION_NOTE.format(reason=reason, query=query)}"
-            )
+            # results). Another user turn would repeat the question; the
+            # history itself carries the request.
+            sub.system = f"{sub.system}\n\n{_ESCALATION_NOTE}"
         else:
             sub.append_user(f"[escalation: {reason}] {query}")
 

@@ -78,7 +78,7 @@ tools.escalate_to_big_model(query, reason):
     ├─ if not cfg.escalation_enabled: return {"status":"disabled"}
     ├─ snapshot = chat_loop._active_session.get()    # ContextVar, Session | None (scope-less copy)
     ├─ sub = snapshot.snapshot()                     # already ends with the user msg / tool results
-    ├─ reason+query → sub.system (or, if history ends with an assistant msg, append_user("[escalation: …] …"))
+    ├─ fixed note → sub.system (or, if history ends with an assistant msg, append_user("[escalation: …] …"))
     ├─ big = get_provider(cfg.escalation_provider, model_override=cfg.escalation_model)
     └─ reply = chat_loop._chat_with_provider(big, sub, exclude_tools={"escalate_to_big_model"})
     ▼                                                 # sub.commit is in-memory; sub discarded
