@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -11,14 +12,38 @@ log = logging.getLogger(__name__)
 
 _DIGITRAFFIC = "https://rata.digitraffic.fi/api/v1"
 
+# Station metadata (~100 kB) barely changes; refetch it once a day.
+_STATIONS_TTL_SECONDS = 24 * 3600
+_stations: list[dict[str, Any]] | None = None
+_stations_fetched_at = 0.0
+
+# With a line filter the API cannot filter by line, so ask for this many
+# commuter departures and filter here (~3 hours of traffic at Helsinki).
+_LINE_FILTER_FETCH = 100
+
+
+def _station_list() -> list[dict[str, Any]]:
+    """Digitraffic's station metadata, cached for ``_STATIONS_TTL_SECONDS``.
+
+    Concurrent callers may both refetch on expiry; the fill is idempotent.
+    """
+    global _stations, _stations_fetched_at
+    now = time.monotonic()
+    if _stations is None or now - _stations_fetched_at > _STATIONS_TTL_SECONDS:
+        resp = HTTP.get(f"{_DIGITRAFFIC}/metadata/stations")
+        resp.raise_for_status()
+        log.debug(
+            "trains: stations fetched status=%s", getattr(resp, "status_code", None)
+        )
+        _stations = resp.json()
+        _stations_fetched_at = now
+    return _stations
+
 
 def _find_station_code(name: str) -> tuple[str, str]:
     """Return (shortCode, stationName) for the first station matching `name`."""
-    resp = HTTP.get(f"{_DIGITRAFFIC}/metadata/stations")
-    resp.raise_for_status()
     needle = name.lower()
-    log.debug("trains: stations lookup status=%s", getattr(resp, "status_code", None))
-    for s in resp.json():
+    for s in _station_list():
         if not s.get("passengerTraffic"):
             continue
         if (
@@ -58,7 +83,7 @@ def train_departures(
     line = line.strip().upper() if line else None
 
     params: dict[str, int | str] = {
-        "departing_trains": max(count, 20) if line else count,
+        "departing_trains": _LINE_FILTER_FETCH if line else count,
         "departed_trains": 0,
         "arriving_trains": 0,
         "arrived_trains": 0,
@@ -113,8 +138,10 @@ def train_departures(
                 "delay_minutes": dep_row.get("differenceInMinutes"),
             }
         )
-        if len(departures) >= count:
-            break
+
+    # The API returns the next N departures ordered by train number, not time.
+    departures.sort(key=lambda d: d["scheduled_time"])
+    departures = departures[:count]
 
     log.info("train_departures done station=%s departures=%d", code, len(departures))
     return {

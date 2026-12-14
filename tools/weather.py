@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -45,22 +45,28 @@ def _extract_symbol(data: dict[str, Any], periods: tuple[str, ...]) -> str | Non
     return None
 
 
+def _local_time(entry: dict[str, Any]) -> datetime:
+    """An entry's UTC timestamp (``2026-12-14T10:00:00Z``) in the bot's local zone."""
+    return datetime.fromisoformat(entry["time"]).astimezone()
+
+
 def _day_summary(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Summarise a list of timeseries entries for one day."""
+    """Summarise a list of timeseries entries for one local day."""
     temps = [e["data"]["instant"]["details"]["air_temperature"] for e in entries]
     lo, hi = min(temps), max(temps)
 
-    # Prefer 6-hour outlook from noon (or closest fallback hour).
-    symbol = "unknown"
-    for target_hour in (12, 6, 18, 0):
-        for e in entries:
-            if int(e["time"][11:13]) == target_hour:
-                found = _extract_symbol(e["data"], ("next_6_hours", "next_1_hours"))
-                if found:
-                    symbol = found
-                    break
-        if symbol != "unknown":
-            break
+    # Prefer 6-hour outlook from noon (or closest fallback hour); late in the
+    # day none of those hours is left, so fall back to the earliest entry.
+    by_hour = {_local_time(e).hour: e for e in reversed(entries)}
+    candidates = [by_hour[h] for h in (12, 6, 18, 0) if h in by_hour] + entries
+    symbol = next(
+        (
+            found
+            for e in candidates
+            if (found := _extract_symbol(e["data"], ("next_6_hours", "next_1_hours")))
+        ),
+        "unknown",
+    )
 
     return {
         "condition": _normalise_condition(symbol),
@@ -94,12 +100,17 @@ def weather(location: str) -> dict[str, Any]:
         len(timeseries),
     )
 
-    today = datetime.now(UTC).date()
+    if not timeseries:
+        raise ValueError(f"No forecast available for {display_name}")
+
+    # met.no timestamps are UTC; "today" and the day buckets follow the bot's
+    # local zone (single-user, same convention as heartbeat scheduling).
+    today = datetime.now().astimezone().date()
     tomorrow = today + timedelta(days=1)
 
     by_day: dict[str, list[dict[str, Any]]] = {}
     for entry in timeseries:
-        d = entry["time"][:10]
+        d = _local_time(entry).date().isoformat()
         by_day.setdefault(d, []).append(entry)
 
     today_str = today.isoformat()
