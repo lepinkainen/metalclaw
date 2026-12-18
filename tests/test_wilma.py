@@ -202,7 +202,10 @@ def test_totp_rfc6238_vector():
 
 
 def test_login_lazy_and_session_reused(client, fake):
-    assert [s["name"] for s in client.students()] == ["Bertta Esimerkki", "Aapo Esimerkki"]
+    assert [s["name"] for s in client.students()] == [
+        "Bertta Esimerkki",
+        "Aapo Esimerkki",
+    ]
     client.list_messages("1001")
     client.list_messages("1002")
     assert fake.logins == 1
