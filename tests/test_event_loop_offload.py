@@ -93,7 +93,7 @@ def test_run_tick_ledger_and_state_io_runs_off_the_loop_thread(cfg, monkeypatch)
         spy(name)
 
     async def fake_run_action(action, now, chat, build_system_prompt):
-        return "all good, notify"
+        return "all good, notify", []
 
     with patch("heartbeat._run_action", fake_run_action):
         result = asyncio.run(heartbeat.run_tick())

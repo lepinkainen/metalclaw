@@ -52,7 +52,7 @@ def test_search_without_fts_falls_back_to_like(monkeypatch):
     assert _search("olle") == ["You rolled a 4."]
 
 
-def test_search_skips_tool_calls_and_results():
+def test_search_skips_tool_calls_but_finds_tool_results():
     history.turns_append(
         "discord-9",
         [
@@ -62,7 +62,7 @@ def test_search_skips_tool_calls_and_results():
             AssistantMessage(text="done"),
         ],
     )
-    assert _search("secretvalue") == []
+    assert _search("secretvalue") == ['{"secretvalue": 4}']
     assert _search("roll_die") == []
 
 
@@ -113,9 +113,64 @@ def test_fts_backfill_indexes_existing_turns_and_legacy_rows(monkeypatch):
     monkeypatch.setattr(history, "_shared", None)  # re-run _init on the same path
     rows = history.search_messages("backfilled", 10)
     assert [(r[1], r[2], r[3]) for r in rows] == [
+        ("telegram-1", "tool_result", "backfilled tool"),
         ("telegram-1", "assistant", "backfilled turn"),
         ("20250101T000000", "user", "backfilled cli"),
     ]
     # the backfill runs once: re-opening a non-empty index adds nothing
     monkeypatch.setattr(history, "_shared", None)
-    assert len(history.search_messages("backfilled", 10)) == 2
+    assert len(history.search_messages("backfilled", 10)) == 3
+
+
+def test_tool_results_are_searchable_but_not_the_search_tools_own():
+    history.turns_append(
+        "telegram-1",
+        [
+            UserMessage("mail?"),
+            AssistantMessage(
+                "",
+                (
+                    ToolCall("c1", "list_emails", {}),
+                    ToolCall("c2", "search_conversation_history", {}),
+                ),
+            ),
+            ToolResultMessage("c1", "list_emails", '{"subject": "Invoice 4711"}'),
+            ToolResultMessage(
+                "c2", "search_conversation_history", "Invoice 4711 again"
+            ),
+        ],
+    )
+    rows = history.search_messages("Invoice 4711", 10)
+    assert [(r[2], r[3]) for r in rows] == [
+        ("tool_result", '{"subject": "Invoice 4711"}')
+    ]
+    assert len(history.search_messages("4711", 10)) == 1
+    history.search_messages("47", 10)  # LIKE path: also excludes the search tool
+    assert [r[3] for r in history.search_messages("47", 10)] == [
+        '{"subject": "Invoice 4711"}'
+    ]
+
+
+def test_tool_result_backfill_of_old_index_runs_once(monkeypatch):
+    history.turns_append("telegram-1", [UserMessage("hello there")])
+    with history._LOCK:
+        db = history._conn()
+        db.execute(
+            "INSERT INTO turns (session, ts, kind, payload) VALUES (?, ?, ?, ?)",
+            (
+                "telegram-1",
+                "2026-01-02T00:00:00+00:00",
+                "tool_result",
+                json.dumps(
+                    {"kind": "tool_result", "name": "x", "content": "oldresult"}
+                ),
+            ),
+        )
+        db.commit()  # an index built before tool results were indexed
+    assert history.search_messages("oldresult", 10) == []
+    for _ in range(2):
+        monkeypatch.setattr(history, "_shared", None)
+        assert len(history.search_messages("oldresult", 10)) == 1
+        assert (
+            len(history.search_messages("hello there", 10)) == 1
+        )  # nothing duplicated

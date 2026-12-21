@@ -122,6 +122,19 @@ def _init(path: Path) -> sqlite3.Connection:
     return conn
 
 
+# Searchable text of a ``turns`` row, and the exclusion of the search tool's own
+# results (indexing them would make a search match earlier search output).
+_TURN_TEXT_SQL = """CASE kind
+    WHEN 'user' THEN json_extract(payload, '$.content')
+    WHEN 'tool_result' THEN json_extract(payload, '$.content')
+    ELSE json_extract(payload, '$.text')
+END"""
+_SEARCH_TOOL = "search_conversation_history"
+_NOT_SEARCH_RESULT_SQL = (
+    f"COALESCE(json_extract(payload, '$.name'), '') != '{_SEARCH_TOOL}'"
+)
+
+
 def _init_fts(conn: sqlite3.Connection) -> None:
     """Create the ``turns_fts`` search index and backfill it once when empty.
 
@@ -142,26 +155,33 @@ def _init_fts(conn: sqlite3.Connection) -> None:
             log.warning("history.db: FTS5 trigram unavailable (%s); search scans", exc)
         _fts_available = False
         return
-    if conn.execute("SELECT 1 FROM turns_fts LIMIT 1").fetchone():
+    has_rows = conn.execute("SELECT 1 FROM turns_fts LIMIT 1").fetchone()
+    if (
+        has_rows
+        and conn.execute(
+            "SELECT 1 FROM turns_fts WHERE role = 'tool_result' LIMIT 1"
+        ).fetchone()
+    ):
         return
+    # An index built before tool results were indexed gets just those, once;
+    # an empty index gets everything. Rows are only ever added.
+    kinds = "('tool_result')" if has_rows else "('user', 'assistant', 'tool_result')"
     try:
-        conn.execute("""
+        conn.execute(f"""
             INSERT INTO turns_fts (content, session, ts, role)
             SELECT content, session, ts, role FROM (
-                SELECT session, ts, kind AS role,
-                       CASE kind
-                           WHEN 'user' THEN json_extract(payload, '$.content')
-                           ELSE json_extract(payload, '$.text')
-                       END AS content
-                FROM turns WHERE kind IN ('user', 'assistant') ORDER BY id
+                SELECT session, ts, kind AS role, {_TURN_TEXT_SQL} AS content
+                FROM turns WHERE kind IN {kinds} AND {_NOT_SEARCH_RESULT_SQL}
+                ORDER BY id
             )
             WHERE content IS NOT NULL AND content != ''
         """)
-        conn.execute("""
-            INSERT INTO turns_fts (content, session, ts, role)
-            SELECT content, session, ts, role FROM messages
-            WHERE content != '' ORDER BY id
-        """)
+        if not has_rows:
+            conn.execute("""
+                INSERT INTO turns_fts (content, session, ts, role)
+                SELECT content, session, ts, role FROM messages
+                WHERE content != '' ORDER BY id
+            """)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -279,9 +299,9 @@ def turns_append(session: str, new: Sequence[Message]) -> None:
 
 
 def _searchable_text(d: dict) -> str:
-    """Indexed text of a ``message_to_dict`` row; tool results aren't searchable."""
+    """Indexed text of a ``message_to_dict`` row (the search tool's own results excluded)."""
     match d["kind"]:
-        case "user":
+        case "user" | "tool_result" if d.get("name") != _SEARCH_TOOL:
             return d.get("content") or ""
         case "assistant":
             return d.get("text") or ""
@@ -312,10 +332,11 @@ def turns_count(session: str) -> int:
 
 
 def search_messages(query: str, limit: int) -> list[tuple[str, str, str, str]]:
-    """Case-insensitive substring match over user text and assistant replies,
-    newest first: ``(ts, session, role, content)``.
+    """Case-insensitive substring match over user text, assistant replies and
+    tool results, newest first: ``(ts, session, role, content)``.
 
-    Covers the ``turns`` table (tool calls / results excluded) and the legacy
+    Covers the ``turns`` table (tool calls and the search tool's own results
+    excluded) and the legacy
     ``messages`` table from before it existed. Uses the ``turns_fts`` trigram
     index; queries under 3 characters (or no FTS5) scan with LIKE instead.
     """
@@ -330,14 +351,11 @@ def search_messages(query: str, limit: int) -> list[tuple[str, str, str, str]]:
             ).fetchall()
         like = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return db.execute(
-            """
+            f"""
                 SELECT ts, session, role, content FROM (
-                    SELECT ts, session, kind AS role,
-                           CASE kind
-                               WHEN 'user' THEN json_extract(payload, '$.content')
-                               ELSE json_extract(payload, '$.text')
-                           END AS content
-                    FROM turns WHERE kind IN ('user', 'assistant')
+                    SELECT ts, session, kind AS role, {_TURN_TEXT_SQL} AS content
+                    FROM turns WHERE kind IN ('user', 'assistant', 'tool_result')
+                        AND {_NOT_SEARCH_RESULT_SQL}
                     UNION ALL
                     SELECT ts, session, role, content FROM messages
                 )

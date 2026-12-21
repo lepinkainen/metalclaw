@@ -76,7 +76,7 @@ def test_x(cfg_file, write_config):
 - `history.turns_append/load/count/reset`: boundary semantics (reset empties the live history, keeps other scopes, pre-reset rows still hit `search_messages`).
 - `Session.load(scope)` + `_chat_with_provider(stub, session)`: only the delta is appended (`_persisted`), a second `load` replays the same history, a real tool call's result row is stored.
 - Failed turn: `run_turn` with a raising provider → `session.history == []` and `turns_load(scope) == []`.
-- Scope-less `Session(system=...)` never reaches the DB.
+- Scope-less `Session(system=...)` never reaches the DB (scheduled runs are stored by `heartbeat._store_run`, not by the session).
 - Pattern: monkeypatch `chat_loop.build_system_prompt` to a constant (`monkeypatch.setattr("chat_loop.build_system_prompt", lambda _now: "sys")`) so `Session.load` doesn't read memory/ledger — patch it on `chat_loop`, not on the frontend module (frontends no longer import it).
 
 ## Frontend turn tests

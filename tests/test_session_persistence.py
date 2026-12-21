@@ -182,6 +182,21 @@ def test_session_load_idle_reset_and_note(cfg_file, write_config, monkeypatch):
     assert Session.load("discord-1").history_trimmed is False
 
 
+def test_append_run_to_idle_chat_writes_boundary_first(
+    cfg_file, write_config, monkeypatch
+):
+    write_config(cfg_file, session_idle_reset_seconds=60)
+    config.reset_cache()
+    monkeypatch.setattr("chat_loop.memory.summary", lambda: "")
+    history.turns_append("telegram-9", [UserMessage("old"), AssistantMessage("ok")])
+    _age_rows("telegram-9", 120)
+    Session.append_run("telegram-9", [UserMessage("auto"), AssistantMessage("summary")])
+    assert history.turns_load("telegram-9") == [
+        UserMessage("auto"),
+        AssistantMessage("summary"),
+    ]
+
+
 def test_session_load_window_sets_note(cfg_file, write_config, monkeypatch):
     write_config(cfg_file, session_max_messages=4, session_idle_reset_seconds=0)
     config.reset_cache()

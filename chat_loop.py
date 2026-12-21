@@ -90,6 +90,8 @@ def _parse_command(text: str) -> tuple[str, str] | None:
 
 _SYSTEM_PROMPT_BASE = (
     "You are Metalclaw, a helpful assistant. "
+    "Always reply in English, even when emails, tool results or quoted text "
+    "are in another language. "
     "When a user request can be fulfilled by calling a tool, you MUST use the tool "
     "rather than simulating or writing code. Never generate fake results. "
     "Never claim you scheduled, set, remembered, cancelled, or performed an action "
@@ -285,6 +287,20 @@ def cap_escalation_provider(big: Provider, prefix_len: int) -> Provider:
     )
 
 
+def _reset_if_idle(scope: str) -> bool:
+    """Write a boundary when ``scope`` has been idle too long; True if it did."""
+    cfg = get_config()
+    last_ts = history_db.turns_last_ts(scope)
+    if last_ts is None or cfg.session_idle_reset_seconds <= 0:
+        return False
+    idle = datetime.now(UTC) - datetime.fromisoformat(last_ts)
+    if idle.total_seconds() <= cfg.session_idle_reset_seconds:
+        return False
+    history_db.turns_reset(scope)
+    log.info("session idle-reset scope=%s idle=%ds", scope, idle.total_seconds())
+    return True
+
+
 @dataclass
 class Session:
     """One conversation: the system prompt plus canonical message history.
@@ -298,7 +314,8 @@ class Session:
     ``Session.load(scope)`` rebuilds it from the rows after the latest ``/new``
     boundary and ``commit()`` appends the new messages, so conversations
     survive restarts and no frontend keeps sessions in memory. Heartbeat runs
-    and tests use scope-less, in-memory sessions.
+    and tests use scope-less, in-memory sessions; ``heartbeat.py`` stores a
+    finished run afterwards through ``append_run``.
 
     Because nothing else ever shortens a persisted conversation, ``load``
     trims: a chat idle for ``session_idle_reset_seconds`` restarts from a new
@@ -322,16 +339,7 @@ class Session:
     def load(cls, scope: str) -> Session:
         """Session for ``scope``: persisted history (idle-expired / windowed) + fresh prompt."""
         cfg = get_config()
-        trimmed = False
-        last_ts = history_db.turns_last_ts(scope)
-        if last_ts is not None and cfg.session_idle_reset_seconds > 0:
-            idle = datetime.now(UTC) - datetime.fromisoformat(last_ts)
-            if idle.total_seconds() > cfg.session_idle_reset_seconds:
-                history_db.turns_reset(scope)
-                log.info(
-                    "session idle-reset scope=%s idle=%ds", scope, idle.total_seconds()
-                )
-                trimmed = True
+        trimmed = _reset_if_idle(scope)
         msgs, skipped = history_db.turns_window(scope, cfg.session_max_messages)
         if skipped:
             log.info(
@@ -366,6 +374,16 @@ class Session:
             history_trimmed=trimmed,
             _persisted=len(msgs),
         )
+
+    @staticmethod
+    def append_run(scope: str, msgs: Sequence[Message]) -> None:
+        """Append a finished out-of-band run (heartbeat / pipeline) to ``scope``.
+
+        Idle-expires first: the append refreshes the newest timestamp, so a
+        long-idle chat would otherwise come back to life with every notification.
+        """
+        _reset_if_idle(scope)
+        history_db.turns_append(scope, msgs)
 
     @staticmethod
     def reset(scope: str) -> None:

@@ -11,10 +11,13 @@ from unittest.mock import patch
 import pytest
 
 import channels
+import chat_loop
 import config
 import heartbeat
 import history
+import messages
 import pipelines
+from messages import AssistantMessage, ToolCall, ToolResultMessage
 from pipelines import mail as mail_pipeline
 from pipelines.context import Ledger, Outcome, PipelineContext, Trace
 from tools import mail
@@ -495,3 +498,78 @@ def test_pipeline_system_unchanged_without_instructions(monkeypatch):
     _stub_mail(monkeypatch, [{"id": "1", "mailbox_ids": []}])
     asyncio.run(mail_pipeline.run(ctx))
     assert calls["asked"][0]["system"] == mail_pipeline.SYSTEM
+
+
+def _mail_pipeline_stub(monkeypatch, *, deliver: bool):
+    """A pipeline that runs one real ``ask_model`` (tool round) and maybe delivers."""
+
+    def fake_chat(session, **_):
+        session.history += [
+            AssistantMessage("", (ToolCall("c1", "read_email", {}),)),
+            ToolResultMessage("c1", "read_email", '{"body": "Invoice 4711"}'),
+            AssistantMessage("HEARTBEAT_OK " + "Invoice due. " * 40),
+        ]
+        return "Invoice due."
+
+    async def fake_mail(ctx):
+        await ctx.ask_model(system="s", user="u: mail", tools=set())
+        if deliver:
+            await ctx.deliver("Invoice due.")
+            return pipelines.Outcome.DELIVERED
+        return pipelines.Outcome.DISMISSED
+
+    monkeypatch.setitem(pipelines.REGISTRY, "mail", fake_mail)
+    return patch("chat_loop.chat", side_effect=fake_chat)
+
+
+def test_delivered_pipeline_run_joins_the_chat_scope(hb_cfg, monkeypatch):
+    channels.register(_Chan())
+    with _mail_pipeline_stub(monkeypatch, deliver=True):
+        asyncio.run(heartbeat.run_tick())
+    msgs = history.turns_load("tg-1")
+    assert msgs[0].content.startswith(
+        "[Automatic scheduled run pipeline-mail, not typed"
+    )
+    assert msgs[0].content.endswith("u: mail")
+    assert msgs[-1] == AssistantMessage("Invoice due.")  # what was delivered
+    messages.validate_exchange(msgs[1], [msgs[2]])
+    assert chat_loop.Session.load("tg-1").history == msgs
+    assert history.search_messages("Invoice 4711", 5)
+
+
+def test_dismissed_pipeline_run_lands_only_in_its_own_scope(hb_cfg, monkeypatch):
+    channels.register(_Chan())
+    with _mail_pipeline_stub(monkeypatch, deliver=False):
+        asyncio.run(heartbeat.run_tick())
+    assert history.turns_load("tg-1") == []
+    assert len(history.turns_load("heartbeat-pipeline-mail")) == 4
+
+
+def test_raise_after_deliver_still_stores_in_chat_scope(hb_cfg, monkeypatch):
+    channels.register(_Chan())
+
+    async def fake_mail(ctx):
+        await ctx.ask_model(system="s", user="u: mail", tools=set())
+        await ctx.deliver("Invoice due.")
+        raise RuntimeError("ledger mark failed")
+
+    with _mail_pipeline_stub(monkeypatch, deliver=True):
+        monkeypatch.setitem(pipelines.REGISTRY, "mail", fake_mail)
+        asyncio.run(heartbeat.run_tick())
+    assert history.turns_load("tg-1")[-1] == AssistantMessage("Invoice due.")
+    assert history.turns_load("heartbeat-pipeline-mail") == []
+    assert heartbeat.get_state("pipeline-mail").failure_count == 1
+    assert history.pipeline_runs_latest()
+
+
+def test_raise_from_notify_stores_only_in_heartbeat_scope(hb_cfg, monkeypatch):
+    class _Failing(_Chan):
+        async def notify(self, scope, text):
+            raise RuntimeError("telegram down")
+
+    channels.register(_Failing())
+    with _mail_pipeline_stub(monkeypatch, deliver=True):
+        asyncio.run(heartbeat.run_tick())
+    assert history.turns_load("tg-1") == []
+    assert len(history.turns_load("heartbeat-pipeline-mail")) == 4
+    assert heartbeat.get_state("pipeline-mail").failure_count == 1

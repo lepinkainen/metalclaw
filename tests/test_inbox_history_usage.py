@@ -76,8 +76,8 @@ def test_history_search_newest_first_across_surfaces_and_legacy_rows():
         ],
     )
     out = search_conversation_history("HELLO")["matches"]
-    # tool calls / results are not searchable; legacy CLI rows still are
-    assert [m["surface"] for m in out] == ["telegram-5", "cli"]
+    # tool results are searchable (tool calls are not); legacy CLI rows too
+    assert [m["surface"] for m in out] == ["discord-9", "telegram-5", "cli"]
     assert search_conversation_history("100%")["matches"][0]["surface"] == "cli"
     assert search_conversation_history("%")["matches"][0]["content"] == "Hello CLI 100%"
     assert len(search_conversation_history("hello", limit=1)["matches"]) == 1
@@ -212,3 +212,13 @@ def test_telegram_debounces_messages_into_one_turn(cfg_file, write_config, monke
     asyncio.run(run())
     assert turns == ["Remind me to buy this\nhttps://store.example/game"]
     assert replies == [(2, "ok")]
+
+
+def test_search_excerpt_is_centred_on_a_deep_match():
+    history.turns_append(
+        "telegram-1",
+        [ToolResultMessage("c1", "read_email", "a" * 3000 + "NEEDLE" + "b" * 3000)],
+    )
+    content = search_conversation_history("needle")["matches"][0]["content"]
+    assert "NEEDLE" in content and len(content) < 520
+    assert content.startswith("…") and content.endswith("…")

@@ -18,7 +18,7 @@ Shape: cheap API poll → deterministic filters → model only when something su
 - `Trace.step(name)` context manager → `Step(name, ms, note)`; `Step.set_note(text)`; `Trace.as_rows()` → `[{name, ms, note?}]`. Only appends to a list; persistence is the runner's job.
 - `Ledger.drop_reported(source, items)` / `Ledger.mark(source, items, outcome)` — thin wrappers over `history.reported_ids` / `history.reported_mark`; `items` are dicts with an `id` key.
 - `PipelineContext(config, now, channel, trace, ledger, ask_model, deliver)`.
-  - `await ctx.ask_model(system=, user=, tools=) -> str`: `default_ask_model(now_text)` builds a scope-less `chat_loop.Session` with `build_system_prompt(now_text) + "\n\n" + system`, appends `user`, runs `chat_loop.chat(session, only_tools=frozenset(tools))` in `asyncio.to_thread`. Never touches the `turns` table.
+  - `await ctx.ask_model(system=, user=, tools=) -> str`: `default_ask_model(now_text)` builds a scope-less `chat_loop.Session` with `build_system_prompt(now_text) + "\n\n" + system`, appends `user`, runs `chat_loop.chat(session, only_tools=frozenset(tools))` in `asyncio.to_thread`. Optional `sink` list receives the finished `session.history`; `heartbeat._run_pipeline_action` stores it via `_store_run` in the runner's `finally` (so also when the pipeline raises after or during delivery; delivered text: chat scope; dismissed: `heartbeat-<id>`; suppressed runs never call the model, so store nothing).
   - `await ctx.deliver(text)`: provided by the runner; raises on non-delivery.
 
 ## `pipelines/mail.py` — stages

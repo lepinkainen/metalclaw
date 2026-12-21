@@ -3,7 +3,7 @@
 A pipeline is an ordinary ``async def run(ctx: PipelineContext) -> Outcome``.
 Everything a pipeline needs from the host — config, the shared ledger, the
 model, the delivery channel, tracing — arrives through ``PipelineContext``;
-``heartbeat.py`` builds one per run and persists ``ctx.trace`` in a
+``heartbeat.py`` builds one per run, stores the model run and persists ``ctx.trace`` in a
 ``finally`` block. No step registry, no graph: branching is ``if``/``return``.
 """
 
@@ -21,6 +21,7 @@ from typing import Any
 
 import history
 from config import Config
+from messages import Message
 
 log = logging.getLogger("metalclaw.pipelines")
 
@@ -91,13 +92,18 @@ class PipelineContext:
     ledger: Ledger
     ask_model: AskModel
     """``await ctx.ask_model(system=..., user=..., tools={...}) -> str``: one
-    ``chat_loop.chat`` call on a scope-less session, off the event loop."""
+    ``chat_loop.chat`` call on a scope-less session, off the event loop. The
+    runner stores the session afterwards (``heartbeat._store_run``)."""
     deliver: Deliver
     """``await ctx.deliver(text)``: send to ``channel``; raises on failure."""
 
 
-def default_ask_model(now_text: str) -> AskModel:
-    """``ask_model`` that runs ``chat_loop.chat`` in a worker thread."""
+def default_ask_model(now_text: str, sink: list[Message] | None = None) -> AskModel:
+    """``ask_model`` that runs ``chat_loop.chat`` in a worker thread.
+
+    The finished session's messages are appended to ``sink`` (when given) so
+    the runner can store the run; nothing is appended if ``chat`` raises.
+    """
 
     async def _ask(*, system: str, user: str, tools: set[str] | frozenset[str]) -> str:
         import chat_loop  # local: chat_loop imports heartbeat at module load
@@ -106,8 +112,11 @@ def default_ask_model(now_text: str) -> AskModel:
             system=chat_loop.build_system_prompt(now_text) + "\n\n" + system
         )
         session.append_user(user)
-        return await asyncio.to_thread(
+        reply = await asyncio.to_thread(
             chat_loop.chat, session, only_tools=frozenset(tools)
         )
+        if sink is not None:
+            sink.extend(session.history)
+        return reply
 
     return _ask

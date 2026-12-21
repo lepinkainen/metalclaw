@@ -37,11 +37,13 @@ SYSTEM = (
     "category label via add_email_label (label must start with `bot/`, e.g. "
     "`bot/newsletter`, `bot/receipt`, `bot/action-needed`, `bot/spam`). Call "
     "list_email_labels first and reuse an existing bot/ label instead of "
-    "inventing a near-duplicate. Do all labelling before your final reply. Then "
-    "reply with a concise summary for the user, grouped sensibly; skip "
-    "mail that needs no attention. If nothing requires the user's attention, reply "
-    "with exactly `HEARTBEAT_OK` and nothing else. Do not call any marking tool; "
-    "the batch is recorded automatically."
+    "inventing a near-duplicate. Do all labelling before your final reply. Your "
+    "final reply is sent to the user as a notification: it contains only the "
+    "emails that need attention, concisely and grouped sensibly, with no empty "
+    "sections. Never mention, count or list the other emails, and never describe "
+    "labelling or what was left out. If nothing requires the user's attention, "
+    "reply with exactly `HEARTBEAT_OK` and nothing else, with no explanation. "
+    "Do not call any marking tool; the batch is recorded automatically."
 )
 
 

@@ -13,6 +13,9 @@ import channels
 import chat_loop
 import config
 import heartbeat
+import history
+import messages
+from messages import AssistantMessage, ToolCall, ToolResultMessage
 
 
 @pytest.fixture
@@ -992,7 +995,7 @@ def test_run_tick_skips_while_another_tick_runs(cfg):
         return "ALERT"
 
     async def fake_run_action(action, now, chat, build_system_prompt):
-        return await slow_chat(None)
+        return await slow_chat(None), []
 
     async def scenario():
         with patch("heartbeat._run_action", fake_run_action):
@@ -1159,3 +1162,73 @@ def test_run_tick_timeout_zero_disables(cfg, tmp_path, write_config):
         replies = asyncio.run(heartbeat.run_tick())
     assert list(replies.values()) == ["ALERT"]
     assert ch.calls == [("cli", "ALERT")]
+
+
+# --- scheduled runs are stored in history.db ---
+
+
+def _tool_run(session, *_a, **_k):
+    """Stand-in for chat_loop.chat: one tool round, then the reply text."""
+    session.history += [
+        AssistantMessage("", (ToolCall("c1", "list_emails", {}),)),
+        ToolResultMessage("c1", "list_emails", '{"subject": "Invoice 4711"}'),
+        AssistantMessage("HEARTBEAT_OK\n\n" + "Invoice due. " * 40),
+    ]
+    return session.history[-1].text
+
+
+def _every_cli():
+    heartbeat.create_action(
+        kind=heartbeat.ActionKind.EVERY,
+        prompt="check mail",
+        channel="cli",
+        created_from="cli",
+        every=1,
+    )
+    return heartbeat.load_ledger().actions[0].id
+
+
+def test_delivered_action_run_joins_the_chat_scope(cfg):
+    action_id = _every_cli()
+    ch = _StubChannel()
+    channels.register(ch)
+    with patch("chat_loop.chat", side_effect=_tool_run):
+        asyncio.run(heartbeat.run_tick())
+    sent = ch.calls[0][1]
+    msgs = history.turns_load("cli")
+    assert msgs[0].content.startswith(
+        f"[Automatic scheduled run {action_id}, not typed"
+    )
+    assert msgs[0].content.endswith("check mail")
+    assert msgs[-1] == AssistantMessage(sent)  # what the user received
+    messages.validate_exchange(msgs[1], [msgs[2]])
+    assert chat_loop.Session.load("cli").history == msgs
+    assert history.turns_load(f"heartbeat-{action_id}") == []
+    assert history.search_messages("Invoice 4711", 5)  # tool output searchable
+
+
+def test_dismissed_action_run_stays_out_of_the_chat(cfg):
+    action_id = _every_cli()
+    channels.register(_StubChannel())
+
+    def ok(session, *_a, **_k):
+        session.history.append(AssistantMessage("HEARTBEAT_OK"))
+        return "HEARTBEAT_OK"
+
+    with patch("chat_loop.chat", side_effect=ok):
+        asyncio.run(heartbeat.run_tick())
+    assert history.turns_load("cli") == []
+    assert len(history.turns_load(f"heartbeat-{action_id}")) == 2
+
+
+def test_store_failure_does_not_fail_or_resend(cfg):
+    action_id = _every_cli()
+    ch = _StubChannel()
+    channels.register(ch)
+    with (
+        patch("chat_loop.chat", side_effect=_tool_run),
+        patch("history.turns_append", side_effect=RuntimeError("disk full")),
+    ):
+        asyncio.run(heartbeat.run_tick())
+    assert len(ch.calls) == 1
+    assert heartbeat.get_state(action_id).failure_count == 0
