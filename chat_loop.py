@@ -196,13 +196,16 @@ def _base_prompt() -> str:
     return base
 
 
-def build_system_prompt(now: str, *, history_trimmed: bool = False) -> str:
+def build_system_prompt(
+    now: str, *, history_trimmed: bool = False, scope: str | None = None
+) -> str:
     """Stable instructions, then ``SYSTEM_CACHE_BOUNDARY``, then the volatile tail.
 
     The clock, memory summary and heartbeat summary change between calls, so
     they live after the boundary where a caching provider leaves them out of
     the cached prefix (see ``providers.litellm_provider._system_message``).
     ``history_trimmed`` adds the archived-history note (see ``Session.load``).
+    ``scope`` is the chat the prompt is for: it decides which reminders show.
     """
     cfg = get_config()
     base = _base_prompt()
@@ -221,7 +224,7 @@ def build_system_prompt(now: str, *, history_trimmed: bool = False) -> str:
     mem_summary = memory.summary()
     if mem_summary:
         tail += f"\n\nKnown about user:\n{mem_summary}"
-    hb_summary = heartbeat.summary()
+    hb_summary = heartbeat.summary(visible=cfg.visible_scopes(scope))
     if hb_summary:
         tail += f"\n\nActive heartbeat actions:\n{hb_summary}"
     return base + SYSTEM_CACHE_BOUNDARY + tail
@@ -435,7 +438,9 @@ class Session:
             "session load scope=%s messages=%d trimmed=%s", scope, len(msgs), trimmed
         )
         return cls(
-            system=build_system_prompt(format_now(), history_trimmed=trimmed),
+            system=build_system_prompt(
+                format_now(), history_trimmed=trimmed, scope=scope
+            ),
             history=msgs,
             scope=scope,
             history_trimmed=trimmed,
@@ -497,7 +502,7 @@ def new_session() -> Session:
 def _refresh_system_prompt(session: Session) -> None:
     """Rebuild ``session.system`` so mid-session memory writes are visible."""
     session.system = build_system_prompt(
-        format_now(), history_trimmed=session.history_trimmed
+        format_now(), history_trimmed=session.history_trimmed, scope=session.scope
     )
     log.debug(
         "system prompt refreshed (%d chars, %d messages)",
@@ -808,7 +813,7 @@ def _chat_with_provider(
             if any(tc.name in _MEMORY_MUTATORS for tc in am.tool_calls):
                 now = format_now()
                 work.system = build_system_prompt(
-                    now, history_trimmed=session.history_trimmed
+                    now, history_trimmed=session.history_trimmed, scope=session.scope
                 )
                 log.info(
                     "system prompt rebuilt mid-loop after memory/heartbeat mutator (%d chars)",

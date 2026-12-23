@@ -35,7 +35,7 @@ import secrets
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1102,12 +1102,17 @@ def _expire_completed_with_lock(now: datetime) -> int:
 # --- System-prompt summary ---
 
 
-def summary(max_chars: int = 400) -> str:
-    """Compact summary of active actions for system-prompt injection."""
+def summary(max_chars: int = 400, visible: Collection[str] | None = None) -> str:
+    """Compact summary of active actions for system-prompt injection.
+
+    ``visible`` limits it to actions that post to those chats (None = all).
+    """
     try:
         actions = list_active()
     except Exception:  # noqa: BLE001
         return ""
+    if visible is not None:
+        actions = [a for a in actions if a.channel in visible]
     if not actions:
         return ""
     parts: list[str] = []

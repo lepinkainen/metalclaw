@@ -16,7 +16,12 @@ from chat_loop import scoped_chat
 from frontends import common
 from frontends import telegram as tg
 from messages import UserMessage
-from tools import search_conversation_history
+from tools import (
+    cancel_heartbeat_action,
+    create_heartbeat_action,
+    list_heartbeat_actions,
+    search_conversation_history,
+)
 
 ALICE, BOB, STRANGER = 5, 6, 666
 BOT = SimpleNamespace(id=999, username="butler_bot")
@@ -339,3 +344,40 @@ def test_group_rules_are_in_the_prompt_only_with_groups(settings):
     assert "group chats" not in chat_loop._base_prompt()
     settings(telegram_groups=[GROUP])
     assert "group chats" in chat_loop._base_prompt()
+
+
+def test_private_reminders_stay_out_of_the_group(settings):
+    group, private = f"telegram-{GROUP}", "telegram-77"
+
+    def create(scope, prompt, channel=None):
+        return scoped_chat(
+            scope,
+            lambda: create_heartbeat_action(
+                kind="every", every=3600, prompt=prompt, channel=channel
+            ),
+        )
+
+    def listed(scope):
+        out = scoped_chat(scope, list_heartbeat_actions)
+        return {a["prompt"] for a in out["active"]}
+
+    settings(telegram_groups=[GROUP])
+    secret = create(private, "buy the gift")["action"]["id"]
+    create(group, "water the plants")
+
+    assert listed(group) == {"water the plants"}
+    assert listed(private) == {"buy the gift", "water the plants"}
+    for scope in (group, None):
+        prompt = chat_loop.build_system_prompt("now", scope=scope)
+        assert "water the plants" in prompt and "gift" not in prompt
+    assert "gift" not in chat_loop.Session.load(group).system
+    assert "gift" in chat_loop.Session.load(private).system
+
+    # The group can neither cancel it nor post into the private chat.
+    cancelled = scoped_chat(group, lambda: cancel_heartbeat_action(secret))
+    assert cancelled["status"] == "not_found"
+    assert create(group, "hi", channel=private)["error"] == "channel_not_allowed"
+    assert create(private, "party", channel=group)["status"] == "created"
+
+    settings()  # without group listening: one user, everything visible
+    assert "buy the gift" in listed(group)

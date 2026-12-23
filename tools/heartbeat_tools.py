@@ -68,6 +68,10 @@ class _CreateHeartbeatActionArgs(BaseModel):
     )
 
 
+def _visible() -> frozenset[str] | None:
+    return get_config().visible_scopes(chat_loop.current_scope.get())
+
+
 def _resolve_channel(explicit: str | None) -> str:
     if explicit:
         return explicit.strip()
@@ -141,6 +145,13 @@ def create_heartbeat_action(
         return {"error": "no_channel", "message": str(e)}
 
     scope = chat_loop.current_scope.get()
+    visible = _visible()
+    if visible is not None and resolved_channel not in visible:
+        log.warning("create_heartbeat_action: channel %s refused", resolved_channel)
+        return {
+            "error": "channel_not_allowed",
+            "message": "Reminders can only be sent to this chat; leave channel out.",
+        }
     try:
         action = heartbeat.create_action(
             kind=action_kind,
@@ -183,9 +194,16 @@ def list_heartbeat_actions(include_completed: bool = False) -> dict[str, Any]:
         len(ledger.completed),
         include_completed,
     )
-    out: dict[str, Any] = {"active": [a.to_dict() for a in ledger.actions]}
+    visible = _visible()
+
+    def _shown(channel: str | None) -> bool:
+        return visible is None or channel in visible
+
+    out: dict[str, Any] = {
+        "active": [a.to_dict() for a in ledger.actions if _shown(a.channel)]
+    }
     if include_completed:
-        out["completed"] = list(ledger.completed)
+        out["completed"] = [c for c in ledger.completed if _shown(c.get("channel"))]
     return out
 
 
@@ -203,7 +221,14 @@ class _CancelHeartbeatActionArgs(BaseModel):
     args=_CancelHeartbeatActionArgs,
 )
 def cancel_heartbeat_action(action_id: str) -> dict[str, Any]:
-    removed = heartbeat.cancel(action_id.strip())
+    action_id = action_id.strip()
+    visible = _visible()
+    if visible is not None and not any(
+        a.id == action_id and a.channel in visible
+        for a in heartbeat.load_ledger().actions
+    ):
+        return {"status": "not_found", "action_id": action_id}
+    removed = heartbeat.cancel(action_id)
     log.info("cancel_heartbeat_action id=%r found=%s", action_id, removed is not None)
     if removed is None:
         return {"status": "not_found", "action_id": action_id}

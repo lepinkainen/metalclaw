@@ -237,6 +237,19 @@ class Config(BaseModel):
     brief_instructions: str = ""
     heartbeat_pipelines: tuple[PipelineAction, ...] = ()
 
+    def visible_scopes(self, scope: str | None) -> frozenset[str] | None:
+        """Chats whose history and reminders ``scope`` may see; None = all.
+
+        With group listening on, several people talk to the bot, so nothing
+        from a private chat may surface in a group, or in a scheduled run
+        (scope None), which may post there. A private chat sees itself and
+        the groups.
+        """
+        if self.telegram_groups is None:
+            return None
+        groups = {f"telegram-{chat_id}" for chat_id in self.telegram_groups}
+        return frozenset(groups | ({scope} if scope else set()))
+
     @property
     def memory_dir(self) -> Path:
         return self.vault_path / self.memory_subdir

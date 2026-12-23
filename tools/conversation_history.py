@@ -27,24 +27,6 @@ def _excerpt(content: str, query: str) -> str:
     )
 
 
-def _searchable_sessions() -> set[str] | None:
-    """Conversations the current chat may search; None = all.
-
-    With group listening on, several people talk to the bot, so a private chat
-    must not be searchable from the group (or from a scheduled run, which may
-    post there). A private chat still sees itself and the groups.
-    """
-    groups = get_config().telegram_groups
-    if groups is None:
-        return None
-    import chat_loop  # local: chat_loop is not importable at registration time
-
-    sessions = {f"telegram-{chat_id}" for chat_id in groups}
-    if (scope := chat_loop.current_scope.get()) is not None:
-        sessions.add(scope)
-    return sessions
-
-
 class _SearchConversationHistoryArgs(BaseModel):
     query: str = Field(description="Text to look for (case-insensitive substring).")
     limit: int = Field(
@@ -69,7 +51,10 @@ class _SearchConversationHistoryArgs(BaseModel):
 def search_conversation_history(query: str, limit: int = 10) -> dict[str, Any]:
     limit = max(1, min(limit, 50))
     log.info("search_conversation_history query=%r limit=%d", query, limit)
-    rows = history.search_messages(query, limit, _searchable_sessions())
+    import chat_loop  # local: chat_loop is not importable at registration time
+
+    visible = get_config().visible_scopes(chat_loop.current_scope.get())
+    rows = history.search_messages(query, limit, visible)
     log.info("search_conversation_history matches=%d", len(rows))
     return {
         "matches": [
