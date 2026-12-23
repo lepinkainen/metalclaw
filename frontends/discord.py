@@ -16,7 +16,7 @@ from chat_loop import (
 )
 from config import get_config
 from frontends import common
-from registry import TOOLS
+from registry import get_tool
 
 log = logging.getLogger(__name__)
 
@@ -261,7 +261,7 @@ async def _discord_dispatch_command(
         log.info(
             "discord: tool command /%s -> %s params=%.200s", cmd, tool_name, params
         )
-        tool_obj = TOOLS.get(tool_name)
+        tool_obj = get_tool(tool_name)
         if tool_obj is None:
             log.warning("discord: tool %s unavailable", tool_name)
             await _discord_send(message.channel, f"{tool_name} tool unavailable")

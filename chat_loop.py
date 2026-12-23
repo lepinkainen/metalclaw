@@ -36,7 +36,7 @@ from messages import (
     validate_exchange,
 )
 from providers import Provider, get_provider
-from registry import TOOLS
+from registry import available_tools, get_tool, is_tool_allowed
 
 log = logging.getLogger(__name__)
 
@@ -88,10 +88,14 @@ def _parse_command(text: str) -> tuple[str, str] | None:
     return parts[0], parts[1] if len(parts) > 1 else ""
 
 
-_SYSTEM_PROMPT_BASE = (
-    "You are Metalclaw, a helpful assistant. "
-    "Always reply in English, even when emails, tool results or quoted text "
+_DEFAULT_PERSONA = "You are Metalclaw, a helpful assistant."
+
+_LANGUAGE_RULE = (
+    "Always reply in {language}, even when emails, tool results or quoted text "
     "are in another language. "
+)
+
+_CORE_RULES = (
     "When a user request can be fulfilled by calling a tool, you MUST use the tool "
     "rather than simulating or writing code. Never generate fake results. "
     "Never claim you scheduled, set, remembered, cancelled, or performed an action "
@@ -102,16 +106,27 @@ _SYSTEM_PROMPT_BASE = (
     "the tool result itself indicates uncertainty, staleness, or an error. "
     "If a tool returns source metadata, treat it as authoritative context for how to "
     "describe the result. "
+)
+
+# The next three blocks name specific tools, so each is left out when
+# ``allowed_tools`` removes the tool it depends on.
+_MEMORY_RULES = (
     "You have long-term memory across sessions: call set_user_preference, "
     "add_user_fact, or forget_user_memory to record durable information about the "
     "user; call get_user_memory to read the full file. "
     "If a request needs more info, check memory first before asking the user. "
     "When the user gives information, store it in memory if relevant. "
+)
+
+_HEARTBEAT_RULES = (
     "For reminders, scheduled checks, or watch-this-for-me requests, schedule a "
     "heartbeat action with create_heartbeat_action (kind='at' for one-shots, "
     "'cron' for weekday schedules, 'every' for interval polling). Use "
     "list_heartbeat_actions to inspect what's scheduled and "
     "cancel_heartbeat_action to remove one. Do not store reminders in memory. "
+)
+
+_MANUAL_RULE = (
     "When asked about your own features, slash commands, memory, heartbeat, "
     "escalation, self-modification, or frontends, call read_manual rather "
     "than guessing."
@@ -133,6 +148,43 @@ _HISTORY_TRIMMED_NOTE = (
 )
 
 
+def _household_note() -> str:
+    """Configured home and family, or ``""``."""
+    cfg = get_config()
+    parts: list[str] = []
+    if cfg.home_location:
+        parts.append(
+            f"Home is in {cfg.home_location}; use it when a question needs a "
+            "place and none is given."
+        )
+    if cfg.family:
+        members = ", ".join(
+            f"{m.name} (born {m.birthday.isoformat()})" if m.birthday else m.name
+            for m in cfg.family
+        )
+        parts.append(f"Household members: {members}.")
+    return " ".join(parts)
+
+
+def _base_prompt() -> str:
+    """Stable instructions for this instance's persona, language and tools."""
+    cfg = get_config()
+    base = (cfg.persona or _DEFAULT_PERSONA).strip() + " "
+    base += _LANGUAGE_RULE.format(language=cfg.reply_language or "English")
+    base += _CORE_RULES
+    if is_tool_allowed("add_user_fact"):
+        base += _MEMORY_RULES
+    if is_tool_allowed("create_heartbeat_action"):
+        base += _HEARTBEAT_RULES
+    if is_tool_allowed("read_manual"):
+        base += _MANUAL_RULE
+    base = base.rstrip()
+    household = _household_note()
+    if household:
+        base += "\n\n" + household
+    return base
+
+
 def build_system_prompt(now: str, *, history_trimmed: bool = False) -> str:
     """Stable instructions, then ``SYSTEM_CACHE_BOUNDARY``, then the volatile tail.
 
@@ -142,8 +194,12 @@ def build_system_prompt(now: str, *, history_trimmed: bool = False) -> str:
     ``history_trimmed`` adds the archived-history note (see ``Session.load``).
     """
     cfg = get_config()
-    base = _SYSTEM_PROMPT_BASE
-    if cfg.escalation_enabled and cfg.provider == "ollama":
+    base = _base_prompt()
+    if (
+        cfg.escalation_enabled
+        and cfg.provider == "ollama"
+        and is_tool_allowed("escalate_to_big_model")
+    ):
         base += "\n\n" + _ESCALATION_HINT
     mcp_note = mcp_client.system_prompt_note()
     if mcp_note:
@@ -492,9 +548,9 @@ _TOOL_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tool")
 
 
 def _run_tool(name: str, args: dict) -> object:
-    tool_obj = TOOLS.get(name)
+    tool_obj = get_tool(name)
     if tool_obj is None:
-        log.warning("tool call: unknown tool %r args=%.500s", name, args)
+        log.warning("tool call: unknown or unavailable tool %r args=%.500s", name, args)
         return f"Error: unknown tool '{name}'"
     if tool_obj.args_model is not None:
         try:
@@ -545,7 +601,7 @@ def _chat_with_provider(
     """
     tool_schemas = [
         t.schema
-        for name, t in TOOLS.items()
+        for name, t in available_tools().items()
         if name not in exclude_tools and (only_tools is None or name in only_tools)
     ]
     work = session.snapshot()
@@ -688,7 +744,7 @@ def _chat_with_provider(
                 len(am.tool_calls) > 1
                 and not stuck
                 and all(
-                    (t := TOOLS.get(tc.name)) is not None and t.parallel_safe
+                    (t := get_tool(tc.name)) is not None and t.parallel_safe
                     for tc in am.tool_calls
                 )
             )

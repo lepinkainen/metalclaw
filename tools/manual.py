@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from config import get_config
-from registry import TOOLS, tool
+from registry import available_tools, tool
 
 log = logging.getLogger(__name__)
 
@@ -78,8 +78,9 @@ def _first_sentence(body: str) -> str:
 
 def _render_tools_appendix() -> str:
     lines = ["## Tools reference", ""]
-    for name in sorted(TOOLS):
-        desc = TOOLS[name].schema["function"]["description"]
+    offered = available_tools()
+    for name in sorted(offered):
+        desc = offered[name].schema["function"]["description"]
         lines.append(f"### {name}")
         lines.append(desc)
         lines.append("")

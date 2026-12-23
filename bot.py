@@ -18,6 +18,7 @@ from telegram.ext import Application
 import heartbeat
 import mcp_client
 import memory
+import registry
 from config import get_config
 from frontends import common as _common
 from frontends import telegram as _telegram
@@ -136,6 +137,9 @@ async def _async_main(*, with_telegram: bool, with_discord: bool) -> None:
         )
     # Before any frontend starts so the first turn already sees MCP tools.
     await asyncio.to_thread(mcp_client.start, cfg.mcp_servers)
+    unknown = sorted(set(cfg.allowed_tools or ()) - set(registry.TOOLS))
+    if unknown:
+        log.warning("allowed_tools: no such tool: %s", ", ".join(unknown))
     tg_app: Application | None = None
     if with_telegram:
         if not cfg.telegram_bot_token:

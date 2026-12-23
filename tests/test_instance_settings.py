@@ -1,0 +1,111 @@
+"""Persona, language, family and tool allowlist (one codebase, several bots)."""
+
+import hashlib
+
+import pytest
+
+import chat_loop
+import config
+import registry
+import tools  # noqa: F401 registers the real tools
+from tools import manual
+
+
+@pytest.fixture
+def settings(cfg_file, write_config):
+    def _apply(**fields):
+        write_config(cfg_file, **fields)
+        config.reset_cache()
+
+    return _apply
+
+
+# Digest of the prompt before persona/language became configurable. If you
+# change the default wording on purpose, update it; the point is that adding
+# instance settings never changes a bot that does not use them.
+_DEFAULT_PROMPT_SHA256 = (
+    "e50cad52a815960a9106fa0c2560ffd512337d918fcc7f964c362da65613cc65"
+)
+
+
+def test_default_prompt_is_unchanged():
+    digest = hashlib.sha256(chat_loop._base_prompt().encode()).hexdigest()
+    assert digest == _DEFAULT_PROMPT_SHA256
+
+
+def test_persona_and_language_replace_the_defaults(settings):
+    settings(persona="You are Alfred, a butler.", reply_language="Finnish")
+    prompt = chat_loop._base_prompt()
+    assert prompt.startswith("You are Alfred, a butler. Always reply in Finnish, even")
+    assert "Metalclaw" not in prompt and "English" not in prompt
+
+
+def test_household_is_in_the_prompt(settings):
+    settings(
+        home_location="Springfield",
+        family=[{"name": "Alice", "birthday": "1980-05-15"}, {"name": "Bob"}],
+    )
+    prompt = chat_loop._base_prompt()
+    assert "Home is in Springfield" in prompt
+    assert "Household members: Alice (born 1980-05-15), Bob." in prompt
+
+
+def test_family_typo_is_rejected(settings):
+    settings(family=[{"name": "Alice", "birtday": "1980-05-15"}])
+    with pytest.raises(ValueError, match="birtday"):
+        config.get_config()
+
+
+def test_no_allowlist_offers_every_unconditional_tool():
+    unconditional = {n for n, t in registry.TOOLS.items() if t.configured is None}
+    assert unconditional <= set(registry.available_tools())
+
+
+def test_allowlist_limits_offered_tools_and_manual(settings):
+    settings(allowed_tools=["weather", "roll_die"])
+    assert set(registry.available_tools()) == {"weather", "roll_die"}
+    appendix = manual._render_tools_appendix()
+    assert "### weather" in appendix and "### read_email" not in appendix
+
+
+def test_empty_allowlist_means_no_tools(settings):
+    settings(allowed_tools=[])
+    assert registry.available_tools() == {}
+
+
+def test_blocked_tool_cannot_run(settings, monkeypatch):
+    ran = []
+    monkeypatch.setitem(
+        registry.TOOLS,
+        "secret_tool",
+        registry.Tool(func=lambda: ran.append(1), schema={"type": "function"}),
+    )
+    settings(allowed_tools=["weather"])
+    out = chat_loop._run_tool("secret_tool", {})
+    assert isinstance(out, str) and out.startswith("Error:")
+    assert ran == []
+
+
+def test_unconfigured_tool_is_hidden_and_cannot_run(settings, monkeypatch):
+    monkeypatch.setitem(
+        registry.TOOLS,
+        "needs_home",
+        registry.Tool(
+            func=lambda: "ran",
+            schema={"type": "function"},
+            configured=lambda cfg: bool(cfg.home_location),
+        ),
+    )
+    settings()
+    assert "needs_home" not in registry.available_tools()
+    assert str(chat_loop._run_tool("needs_home", {})).startswith("Error:")
+    settings(home_location="Springfield")
+    assert "needs_home" in registry.available_tools()
+    assert chat_loop._run_tool("needs_home", {}) == "ran"
+
+
+def test_prompt_does_not_mention_blocked_tools(settings):
+    settings(allowed_tools=["weather"])
+    prompt = chat_loop._base_prompt()
+    for name in ("add_user_fact", "create_heartbeat_action", "read_manual"):
+        assert name not in prompt

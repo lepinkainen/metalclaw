@@ -29,7 +29,7 @@ from chat_loop import (
 )
 from config import get_config, xdg_data_dir
 from frontends import common
-from registry import TOOLS
+from registry import get_tool
 
 log = logging.getLogger(__name__)
 
@@ -338,7 +338,7 @@ async def _dispatch_command_locked(
         log.info(
             "telegram: tool command /%s -> %s params=%.200s", cmd, tool_name, params
         )
-        tool_obj = TOOLS.get(tool_name)
+        tool_obj = get_tool(tool_name)
         if tool_obj is None:
             log.warning("telegram: tool %s unavailable", tool_name)
             await _tg_reply(update, f"{tool_name} tool unavailable")

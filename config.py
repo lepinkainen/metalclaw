@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -112,11 +113,29 @@ class PipelineAction(BaseModel):
     id: str | None = None
 
 
+class FamilyMember(BaseModel):
+    """One ``family:`` entry. ``telegram_id`` maps group messages to ``name``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    birthday: date | None = None
+    telegram_id: int | None = None
+
+
 class Config(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     vault_path: Path
     memory_subdir: str = "Metalclaw/Memory"
+    # Instance identity. Unset keeps the built-in Metalclaw prompt.
+    persona: str | None = None
+    reply_language: str | None = None
+    home_location: str | None = None
+    family: tuple[FamilyMember, ...] = ()
+    # Tools the model and slash commands may use, by registry name (MCP tools
+    # included). None means all; an empty list means none.
+    allowed_tools: tuple[str, ...] | None = None
     fastmail_api_token: str | None = None
     wilma_url: str | None = None
     wilma_username: str | None = None
