@@ -1,6 +1,8 @@
 """Persona, language, family and tool allowlist (one codebase, several bots)."""
 
+import asyncio
 import hashlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -8,6 +10,9 @@ import chat_loop
 import config
 import registry
 import tools  # noqa: F401 registers the real tools
+from frontends import common
+from frontends import discord as dc
+from frontends import telegram as tg
 from tools import manual
 
 
@@ -109,3 +114,38 @@ def test_prompt_does_not_mention_blocked_tools(settings):
     prompt = chat_loop._base_prompt()
     for name in ("add_user_fact", "create_heartbeat_action", "read_manual"):
         assert name not in prompt
+
+
+@pytest.mark.parametrize(
+    "cmd", ["memory", "remember", "forget", "manual", "heartbeat", "big", "mail"]
+)
+def test_slash_commands_follow_the_allowlist(settings, cmd):
+    settings()
+    assert common.is_command_allowed(cmd)
+    settings(allowed_tools=["weather"])
+    assert not common.is_command_allowed(cmd)
+    for free in ("weather", "help", "new", "status"):
+        assert common.is_command_allowed(free)
+
+
+def test_blocked_command_is_refused_on_both_frontends(settings, monkeypatch):
+    settings(allowed_tools=["weather"])
+    sent = []
+
+    async def tg_reply(update, text):
+        sent.append(text)
+
+    async def dc_send(channel, text, **_):
+        sent.append(text)
+
+    async def leak(*_a, **_k):
+        raise AssertionError("memory was read")
+
+    monkeypatch.setattr(tg, "_tg_reply", tg_reply)
+    monkeypatch.setattr(dc, "_discord_send", dc_send)
+    monkeypatch.setattr(common, "run_memory", leak)
+    update = SimpleNamespace(effective_chat=SimpleNamespace(id=1))
+    message = SimpleNamespace(channel=SimpleNamespace(id=2))
+    asyncio.run(tg._telegram_dispatch_command(update, "memory", ""))
+    asyncio.run(dc._discord_dispatch_command(message, "memory", ""))
+    assert sent == ["/memory is not available here."] * 2

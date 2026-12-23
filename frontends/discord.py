@@ -205,7 +205,9 @@ async def _discord_dispatch_command(
         len(args),
     )
 
-    if canon == "help":
+    if not common.is_command_allowed(canon):
+        await _discord_send(message.channel, f"/{cmd} is not available here.")
+    elif canon == "help":
         await _discord_send(message.channel, _DISCORD_HELP_TEXT)
     elif canon == "tools":
         cur = _discord_show_tools.get(channel_id, get_config().show_tool_calls)

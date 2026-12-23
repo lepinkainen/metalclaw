@@ -283,7 +283,9 @@ async def _dispatch_command_locked(
         len(args),
     )
 
-    if canon == "help":
+    if not common.is_command_allowed(canon):
+        await _tg_reply(update, f"/{cmd} is not available here.")
+    elif canon == "help":
         await _tg_reply(update, _TELEGRAM_HELP_TEXT)
     elif canon == "tools":
         cur = _telegram_show_tools.get(chat_id, get_config().show_tool_calls)
