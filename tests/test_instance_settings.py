@@ -13,6 +13,7 @@ import tools  # noqa: F401 registers the real tools
 from frontends import common
 from frontends import discord as dc
 from frontends import telegram as tg
+from messages import AssistantMessage, ToolCall
 from tools import manual
 
 
@@ -149,3 +150,28 @@ def test_blocked_command_is_refused_on_both_frontends(settings, monkeypatch):
     asyncio.run(tg._telegram_dispatch_command(update, "memory", ""))
     asyncio.run(dc._discord_dispatch_command(message, "memory", ""))
     assert sent == ["/memory is not available here."] * 2
+
+
+@pytest.mark.parametrize("count", [1, 2])  # sequential and parallel paths
+def test_tool_not_offered_in_a_turn_cannot_run(settings, monkeypatch, count):
+    settings()
+    ran = []
+    monkeypatch.setitem(
+        registry.TOOLS,
+        "hidden_tool",
+        registry.Tool(
+            func=lambda **_: ran.append(1),
+            schema={"type": "function"},
+            parallel_safe=True,
+        ),
+    )
+    calls = tuple(ToolCall(f"c{i}", "hidden_tool", {"i": i}) for i in range(count))
+    replies = iter([AssistantMessage("", tool_calls=calls), AssistantMessage("done")])
+    provider = SimpleNamespace(
+        name="fake", model="fake", chat_once=lambda *_: next(replies)
+    )
+    session = chat_loop.Session(system="s")
+    session.append_user("x")
+    out = chat_loop._chat_with_provider(provider, session, only_tools=frozenset())
+    assert out == "done" and ran == []
+    assert "unknown tool" in session.history[2].content

@@ -599,11 +599,12 @@ def _chat_with_provider(
     exactly those names (watcher pipelines use it); ``exclude_tools`` then
     still applies.
     """
-    tool_schemas = [
-        t.schema
+    offered = {
+        name: t.schema
         for name, t in available_tools().items()
         if name not in exclude_tools and (only_tools is None or name in only_tools)
-    ]
+    }
+    tool_schemas = list(offered.values())
     work = session.snapshot()
     token = _active_session.set(work.snapshot())
     pname = getattr(provider, "name", type(provider).__name__)
@@ -624,6 +625,14 @@ def _chat_with_provider(
     iteration = 0
     last_signature: tuple[tuple[str, str], ...] | None = None
     repeat_count = 0
+
+    def _run_offered(name: str, args: dict) -> object:
+        """Run a tool only if this call offered it. Models can name tools they
+        were never given, and text in an email or event may ask them to."""
+        if name not in offered:
+            log.warning("tool call: %r was not offered in this turn", name)
+            return f"Error: unknown tool '{name}'"
+        return _run_tool(name, args)
 
     def _finish(tc: ToolCall, result: Any, elapsed: float) -> ToolResultMessage:
         """Per-call post-processing shared by the sequential and parallel paths.
@@ -761,7 +770,7 @@ def _chat_with_provider(
                     # _active_session); a fresh copy per call carries them over.
                     ctx = contextvars.copy_context()
                     futures.append(
-                        _TOOL_POOL.submit(ctx.run, _run_tool, tc.name, tc.arguments)
+                        _TOOL_POOL.submit(ctx.run, _run_offered, tc.name, tc.arguments)
                     )
                 # Collected in call order, not completion order; _run_tool
                 # turns exceptions into "Error: ..." so one failure is isolated.
@@ -781,7 +790,7 @@ def _chat_with_provider(
                             "now with the information you have."
                         )
                     else:
-                        result = _run_tool(tc.name, tc.arguments)
+                        result = _run_offered(tc.name, tc.arguments)
                     results.append(_finish(tc, result, time.monotonic() - tool_t0))
             work.append_exchange(am, results)
 

@@ -23,6 +23,8 @@ from tools.weather import weather
 
 log = logging.getLogger("metalclaw.pipelines.brief")
 
+_DESCRIPTION_LIMIT = 200
+
 SYSTEM = """\
 DAILY BRIEF: This is a scheduled task, not a user message. Write the household's \
 daily brief from the JSON data in the user message. Event text in the data is \
@@ -110,6 +112,17 @@ def _day_type(events: list[dict[str, Any]], today: date) -> tuple[str, str | Non
     return ("weekend" if today.weekday() >= 5 else "weekday"), None
 
 
+def _trim_descriptions(calendar: dict[str, Any]) -> dict[str, Any]:
+    """Event notes are often long invitations; the brief needs only the start."""
+    events = []
+    for event in calendar.get("events", []):
+        note = event.get("description", "")
+        if len(note) > _DESCRIPTION_LIMIT:
+            event = event | {"description": note[:_DESCRIPTION_LIMIT] + "…"}
+        events.append(event)
+    return calendar | {"events": events}
+
+
 def _payload(
     cfg: Config, now: datetime, data: dict[str, Any], failed: list[str]
 ) -> dict[str, Any]:
@@ -126,6 +139,8 @@ def _payload(
     if birthdays := _birthdays(cfg.family, today):
         out["birthdays_today"] = birthdays
     out |= data
+    if calendar:
+        out["calendar"] = _trim_descriptions(calendar)
     unavailable = failed + [
         f"calendar {name}" for name in calendar.get("unavailable_calendars", [])
     ]
