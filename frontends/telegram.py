@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Hashable, Iterable
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,8 @@ from chat_loop import (
     _parse_command,
 )
 from config import get_config, xdg_data_dir
-from frontends import common
+from frontends import common, telegram_groups
+from messages import UserMessage
 from registry import get_tool
 
 log = logging.getLogger(__name__)
@@ -256,8 +257,6 @@ def _tool_status_for(chat_id: int, bot) -> common.ToolStatusReporter | None:
 
 _TELEGRAM_BOT_COMMANDS: list[tuple[str, str]] = common.telegram_bot_commands()
 
-_TELEGRAM_HELP_TEXT = "\n".join(common.HELP_LINES)
-
 
 async def _telegram_dispatch_command(
     update: Update, cmd: str, args: str, bot=None
@@ -285,8 +284,10 @@ async def _dispatch_command_locked(
 
     if not common.is_command_allowed(canon):
         await _tg_reply(update, f"/{cmd} is not available here.")
+    elif not _command_permitted(update, canon):
+        await _tg_reply(update, f"/{cmd} is only for the bot's admin.")
     elif canon == "help":
-        await _tg_reply(update, _TELEGRAM_HELP_TEXT)
+        await _tg_reply(update, common.help_text())
     elif canon == "tools":
         cur = _telegram_show_tools.get(chat_id, get_config().show_tool_calls)
         new, reply = common.parse_tools_arg(cur, args)
@@ -369,7 +370,8 @@ async def _dispatch_command_locked(
 async def _telegram_handle_message(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    assert update.message is not None and update.message.text is not None
+    if update.message is None or update.message.text is None:
+        return  # an edited message or a channel post: nothing new to answer
     assert update.effective_chat is not None
     text = update.message.text.strip()
     chat_id = update.effective_chat.id
@@ -380,10 +382,27 @@ async def _telegram_handle_message(
         getattr(user, "username", None) or getattr(user, "id", None),
         len(text),
     )
-    log.debug("telegram: message text: %.500s", text)
-    if not _telegram_sender_allowed(update):
+    in_group = telegram_groups.is_listening_group(update)
+    if not in_group:
+        # Group members did not write to the bot; keep their text out of the log.
+        log.debug("telegram: message text: %.500s", text)
+    if not _telegram_message_allowed(update):
         return
     _remember_chat(chat_id, _chat_meta(update))
+
+    debounce_key: Hashable = chat_id
+    if in_group:
+        assert user is not None
+        # Per sender, so two people writing at once are not merged into one.
+        debounce_key = (chat_id, user.id)
+        if telegram_groups.is_addressed(update.message, context.bot):
+            text = telegram_groups.strip_mentions(update.message, context.bot)
+            if _parse_command(text) is None:
+                text = telegram_groups.with_quote(update.message, context.bot, text)
+        elif not _debouncer.pending(debounce_key):
+            await _store_background(update, text)
+            return
+        # else: the same person is still typing their question to the bot
 
     parsed = _parse_command(text)
     if parsed is not None:
@@ -393,9 +412,31 @@ async def _telegram_handle_message(
 
     delay = get_config().message_debounce_seconds
     if delay > 0:
-        _debouncer.add(chat_id, text, (update, context), delay)
+        _debouncer.add(debounce_key, text, (update, context), delay)
         return
-    await _run_text_turn(chat_id, text, (update, context))
+    await _flush_turn(debounce_key, text, (update, context))
+
+
+async def _store_background(update: Update, text: str) -> None:
+    """Keep an untagged group message as context for a later question."""
+    assert update.effective_chat is not None
+    chat_id = update.effective_chat.id
+    name = telegram_groups.sender_name(update.effective_user)
+    # Under the chat lock so it cannot land inside a running turn's rows.
+    async with _chat_lock(chat_id):
+        await asyncio.to_thread(
+            Session.append_run,
+            _telegram_scope_for(chat_id),
+            [UserMessage(f"{name}: {text}")],
+        )
+
+
+async def _flush_turn(_key: Hashable, text: str, ctx: tuple) -> None:
+    """Start a turn for buffered text; in a listening group, say who is asking."""
+    update, _context = ctx
+    if telegram_groups.is_listening_group(update):
+        text = f"{telegram_groups.sender_name(update.effective_user)}: {text}"
+    await _run_text_turn(update.effective_chat.id, text, ctx)
 
 
 async def _run_text_turn(chat_id: int, text: str, ctx: tuple) -> None:
@@ -412,7 +453,32 @@ async def _run_text_turn(chat_id: int, text: str, ctx: tuple) -> None:
         )
 
 
-_debouncer = common.Debouncer(_run_text_turn)
+_debouncer = common.Debouncer(_flush_turn)
+
+
+def _telegram_message_allowed(update: Update) -> bool:
+    """Private chats: the sender allowlist. Listening groups: the group list,
+    which lets every (human) member of a listed group talk to the bot."""
+    if not telegram_groups.is_listening_group(update):
+        return _telegram_sender_allowed(update)
+    assert update.effective_chat is not None
+    chat_id = update.effective_chat.id
+    if not telegram_groups.is_listed(chat_id):
+        log.warning("telegram: ignored message from unlisted group id=%d", chat_id)
+        return False
+    user = update.effective_user
+    # is_bot also covers admins who post anonymously as the group.
+    return user is not None and not user.is_bot
+
+
+def _command_permitted(update: Update, canon: str) -> bool:
+    if not common.is_control_command(canon):
+        return True
+    if not get_config().telegram_admin_users and not telegram_groups.is_listening_group(
+        update
+    ):
+        return True  # sender allowlist already checked
+    return common.is_admin(getattr(update.effective_user, "id", None))
 
 
 def _telegram_sender_allowed(update: Update) -> bool:
@@ -433,7 +499,7 @@ def _telegram_sender_allowed(update: Update) -> bool:
 
 def _make_telegram_cmd_handler(cmd: str):
     async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if not _telegram_sender_allowed(update):
+        if not _telegram_message_allowed(update):
             return
         await _telegram_dispatch_command(
             update, cmd, " ".join(context.args or []), context.bot
@@ -474,7 +540,11 @@ async def start_telegram(token: str) -> Application:
     await app.initialize()
     try:
         await app.bot.set_my_commands(
-            [BotCommand(cmd, desc) for cmd, desc in _TELEGRAM_BOT_COMMANDS]
+            [
+                BotCommand(cmd, desc)
+                for cmd, desc in _TELEGRAM_BOT_COMMANDS
+                if common.is_command_allowed(cmd)
+            ]
         )
     except Exception as e:  # noqa: BLE001
         log.warning("failed to register Telegram bot commands: %s", e)

@@ -178,6 +178,12 @@ class Config(BaseModel):
     # Sender allowlists; empty means nobody may use that frontend.
     telegram_allowed_users: tuple[int, ...] = ()
     discord_allowed_users: tuple[int, ...] = ()
+    # Group listening. None: groups work like private chats (allowed senders
+    # get an answer to every message). Set: the bot reads along in exactly
+    # these groups, answers any member who tags it, and ignores other groups.
+    telegram_groups: tuple[int, ...] | None = None
+    # Who may use control commands (/new, /status, ...). Empty: allowed senders.
+    telegram_admin_users: tuple[int, ...] = ()
     discord_heartbeat_channel: int | None = None
     ollama_url: str = "http://localhost:11434/api/chat"
     model: str = "gemma4:latest"
@@ -217,6 +223,8 @@ class Config(BaseModel):
     session_tool_result_replay_chars: int = 2000
     # Oldest whole turns are dropped until the replay fits this many chars.
     session_max_chars: int = 60000
+    # Delete stored conversations older than this many days. 0 keeps everything.
+    history_retention_days: int = Field(default=0, ge=0)
     mcp_servers: tuple[McpServer, ...] = ()
     # Watcher pipelines (ai-docs/mail-pipeline-plan.md): Fastmail labels whose
     # mail the code-first mail check drops before the model sees anything, the
@@ -259,6 +267,7 @@ class Config(BaseModel):
     @field_validator(
         "discord_chat_channels",
         "telegram_allowed_users",
+        "telegram_admin_users",
         "discord_allowed_users",
         mode="before",
     )
@@ -274,6 +283,20 @@ class Config(BaseModel):
             return tuple(int(c) for c in v)
         except (TypeError, ValueError) as e:
             raise ValueError(msg) from e
+
+    @field_validator("telegram_groups", mode="before")
+    @classmethod
+    def _coerce_groups(cls, v: Any) -> tuple[int, ...] | None:
+        if v is None:
+            return None
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("telegram_groups must be a list of integer chat IDs")  # noqa: TRY004 pydantic validator
+        try:
+            return tuple(int(c) for c in v)
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                "telegram_groups must be a list of integer chat IDs"
+            ) from e
 
     @field_validator("discord_heartbeat_channel", mode="before")
     @classmethod

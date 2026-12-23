@@ -73,8 +73,6 @@ def _session_lock(channel_id: int) -> asyncio.Lock:
 
 _DISCORD_MAX_MESSAGE = 2000
 
-_DISCORD_HELP_TEXT = "\n".join(common.HELP_LINES)
-
 
 def _discord_scope_for(channel_id: int) -> str:
     return common.discord_scope(channel_id)
@@ -208,7 +206,7 @@ async def _discord_dispatch_command(
     if not common.is_command_allowed(canon):
         await _discord_send(message.channel, f"/{cmd} is not available here.")
     elif canon == "help":
-        await _discord_send(message.channel, _DISCORD_HELP_TEXT)
+        await _discord_send(message.channel, common.help_text())
     elif canon == "tools":
         cur = _discord_show_tools.get(channel_id, get_config().show_tool_calls)
         new, reply = common.parse_tools_arg(cur, args)

@@ -42,7 +42,9 @@ from frontends.commands import (
     format_weather_result,
     format_wilma_result,
     help_lines,
+    help_text,
     is_command_allowed,
+    is_control_command,
     parse_mail_args,
     parse_search_args,
     parse_train_args,
@@ -94,8 +96,11 @@ __all__ = [
     "format_wilma_result",
     "has_pending_self_change",
     "help_lines",
+    "help_text",
+    "is_admin",
     "is_allowed_user",
     "is_command_allowed",
+    "is_control_command",
     "parse_discord_scope",
     "parse_mail_args",
     "parse_search_args",
@@ -144,6 +149,14 @@ def is_allowed_user(frontend: str, user_id: int | None) -> bool:
         else cfg.discord_allowed_users
     )
     return user_id is not None and user_id in allowed
+
+
+def is_admin(user_id: int | None) -> bool:
+    """May this Telegram user run control commands?"""
+    admins = get_config().telegram_admin_users
+    if admins:
+        return user_id is not None and user_id in admins
+    return is_allowed_user(TELEGRAM, user_id)
 
 
 def telegram_scope(chat_id: int) -> str:
@@ -428,6 +441,10 @@ class Debouncer:
             old.cancel()
         self._timers[key] = asyncio.create_task(self._fire(key, delay))
         log.debug("debounce: key=%s buffered=%d delay=%.2fs", key, len(texts), delay)
+
+    def pending(self, key: Hashable) -> bool:
+        """True while text for ``key`` is buffered and not yet flushed."""
+        return key in self._pending
 
     async def _fire(self, key: Hashable, delay: float) -> None:
         await asyncio.sleep(delay)

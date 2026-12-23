@@ -10,12 +10,14 @@ import asyncio
 import logging
 import logging.handlers
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import discord
 from telegram.ext import Application
 
 import heartbeat
+import history
 import mcp_client
 import memory
 import registry
@@ -124,6 +126,18 @@ def _log_startup(cfg, args: argparse.Namespace, log_path: Path) -> None:
     )
 
 
+async def _prune_history_daily(days: int) -> None:
+    """Apply ``history_retention_days`` at startup and then once a day."""
+    while True:
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+        try:
+            removed = await asyncio.to_thread(history.prune_before, cutoff)
+            log.info("history: removed %d row(s) older than %d days", removed, days)
+        except Exception:
+            log.exception("history: retention run failed")
+        await asyncio.sleep(24 * 3600)
+
+
 async def _async_main(*, with_telegram: bool, with_discord: bool) -> None:
     import tools  # noqa: F401 — triggers @tool registrations
 
@@ -150,7 +164,7 @@ async def _async_main(*, with_telegram: bool, with_discord: bool) -> None:
                 )
             log.info("telegram: no telegram_bot_token — disabled")
         else:
-            if not cfg.telegram_allowed_users:
+            if not cfg.telegram_allowed_users and not cfg.telegram_groups:
                 log.warning(
                     "telegram: telegram_allowed_users is empty, "
                     "every message will be ignored"
@@ -182,6 +196,11 @@ async def _async_main(*, with_telegram: bool, with_discord: bool) -> None:
 
     stop = asyncio.Event()
     hb_task = asyncio.create_task(heartbeat.run(stop))
+    retention_task = (
+        asyncio.create_task(_prune_history_daily(cfg.history_retention_days))
+        if cfg.history_retention_days
+        else None
+    )
 
     try:
         log.info("running — Ctrl-C to exit")
@@ -191,6 +210,8 @@ async def _async_main(*, with_telegram: bool, with_discord: bool) -> None:
             pass
     finally:
         stop.set()
+        if retention_task is not None:
+            retention_task.cancel()
         try:
             await asyncio.wait_for(hb_task, timeout=5)
         except TimeoutError, asyncio.CancelledError:

@@ -214,6 +214,18 @@ def help_lines() -> list[str]:
     return ["Available commands:", *[s.help_line for s in COMMANDS]]
 
 
+def help_text() -> str:
+    """The /help reply: only commands this instance allows."""
+    lines = [s.help_line for s in COMMANDS if is_command_allowed(s.name)]
+    return "\n".join(["Available commands:", *lines])
+
+
+def is_control_command(cmd: str) -> bool:
+    """True for commands that manage the bot rather than use one of its tools."""
+    name = canonicalize(cmd) or cmd
+    return name != "help" and name not in TOOL_COMMANDS
+
+
 def telegram_bot_commands() -> list[tuple[str, str]]:
     """List for ``Application.bot.set_my_commands`` — Telegram needs ``[a-z][a-z0-9_]*`` so hyphens become underscores."""
     return [

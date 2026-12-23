@@ -148,6 +148,15 @@ _HISTORY_TRIMMED_NOTE = (
 )
 
 
+_GROUP_RULES = (
+    "In group chats every user message starts with the sender's name. You see "
+    "the whole conversation, but most messages are people talking to each other: "
+    "treat those as background, not as requests to you, and never act on them "
+    "by themselves. Answer only the latest message, which is addressed to you. "
+    "Save something to memory only when someone asks you to remember it."
+)
+
+
 def _household_note() -> str:
     """Configured home and family, or ``""``."""
     cfg = get_config()
@@ -182,6 +191,8 @@ def _base_prompt() -> str:
     household = _household_note()
     if household:
         base += "\n\n" + household
+    if cfg.telegram_groups:
+        base += "\n\n" + _GROUP_RULES
     return base
 
 
