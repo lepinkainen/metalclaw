@@ -377,3 +377,23 @@ def test_weather_days_and_hourly(monkeypatch):
     assert [h["time"] for h in out["hourly_today"]] == ["09:00", "12:00"]
     assert out["hourly_today"][1]["precipitation_mm"] == 0.4
     assert http.calls[1][0].endswith("/complete")
+
+
+@pytest.mark.parametrize("rule", ["FREQ=SECONDLY", "FREQ=HOURLY;BYMINUTE=1,2"])
+def test_events_repeating_too_often_are_skipped(settings, monkeypatch, rule):
+    settings(calendars=[FEED])
+    feed = _ics(
+        f"UID:1\nSUMMARY:Flood\nDTSTART:20260612T050000Z\nRRULE:{rule}",
+        "UID:2\nSUMMARY:Real\nDTSTART:20260612T060000Z\nRRULE:FREQ=DAILY;BYHOUR=6,9",
+    )
+    _serve(monkeypatch, {"cal.example": httpx.Response(200, content=feed)})
+    out = calendars.list_calendar_events(date(2026, 6, 12), days=2)
+    assert _summaries(out) == ["Real"] * 4
+
+
+def test_oversized_feed_is_refused(settings, monkeypatch):
+    settings(calendars=[FEED])
+    monkeypatch.setattr(_http, "_MAX_BYTES", 10)
+    _serve(monkeypatch, {"cal.example": httpx.Response(200, content=b"x" * 50)})
+    with pytest.raises(RuntimeError, match="could not read calendars"):
+        calendars.list_calendar_events(date(2026, 6, 12))

@@ -27,6 +27,25 @@ _cache: dict[str, tuple[float, icalendar.Component]] = {}
 _cache_lock = threading.Lock()
 
 
+def _repeats_too_often(event: icalendar.Component) -> bool:
+    """True for a rule that can produce more than 24 occurrences per day.
+
+    Anyone can send an invitation, and expanding ``FREQ=SECONDLY`` over a few
+    weeks would tie up the bot. Real calendars repeat a few times a day at most.
+    """
+    rules = event.get("RRULE", [])
+    for rule in rules if isinstance(rules, list) else [rules]:
+        freq = {str(f).upper() for f in rule.get("FREQ", [])}
+        if freq & {"SECONDLY", "MINUTELY"}:
+            return True
+        per_day = 24 if "HOURLY" in freq else max(1, len(rule.get("BYHOUR", [])))
+        for key in ("BYMINUTE", "BYSECOND"):
+            per_day *= max(1, len(rule.get(key, [])))
+        if per_day > 24:
+            return True
+    return False
+
+
 def _load_feed(feed: CalendarFeed) -> icalendar.Component:
     with _cache_lock:
         hit = _cache.get(feed.url)
@@ -38,6 +57,18 @@ def _load_feed(feed: CalendarFeed) -> icalendar.Component:
     except ValueError:
         # The parser quotes the offending line; keep feed content out of errors.
         raise RuntimeError(f"calendar {feed.name!r}: not a valid iCal feed") from None
+    kept = [
+        c
+        for c in parsed.subcomponents
+        if c.name != "VEVENT" or not _repeats_too_often(c)
+    ]
+    if skipped := len(parsed.subcomponents) - len(kept):
+        log.warning(
+            "calendar %r: skipped %d event(s) that repeat too often",
+            feed.name,
+            skipped,
+        )
+        parsed.subcomponents = kept
     with _cache_lock:
         _cache[feed.url] = (time.monotonic(), parsed)
     return parsed
