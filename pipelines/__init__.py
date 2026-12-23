@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from pipelines import mail
+from pipelines import brief, mail
 from pipelines.context import Ledger, Outcome, PipelineContext, Trace
 
 Pipeline = Callable[[PipelineContext], Awaitable[Outcome]]
 
 REGISTRY: dict[str, Pipeline] = {
+    "brief": brief.run,
     "mail": mail.run,
 }
 

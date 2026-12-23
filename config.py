@@ -10,6 +10,7 @@ import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -223,6 +224,9 @@ class Config(BaseModel):
     mail_ignore_labels: tuple[str, ...] = ()
     mail_pipeline_max_batch: int = 50
     mail_pipeline_instructions: str = ""
+    # Morning brief pipeline: days after today to cover, and extra rules.
+    brief_days_ahead: int = Field(default=2, ge=0, le=14)
+    brief_instructions: str = ""
     heartbeat_pipelines: tuple[PipelineAction, ...] = ()
 
     @property
