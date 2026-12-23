@@ -1,5 +1,7 @@
 # Plan: family butler as a second metalclaw instance
 
+Status (2026-12-24): steps 1-5 **implemented**; step 6 (deployment) not done. As built: `config.md`, `tools.md`, `pipelines.md`, `frontends.md`. Example config: `config.butler.example.yaml`.
+
 **Goal:** replace hovimestari with a separate metalclaw instance in the family Telegram group. It sends the morning brief, follows the conversation, and replies only when tagged or replied to.
 
 **Rule for every step:** same code on metalclaw main, different config. With the personal bot's config unchanged, its behaviour stays the same. Steps are merged in this order.

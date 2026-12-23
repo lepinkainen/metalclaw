@@ -1,6 +1,7 @@
 # Self-modification (/add-tool) is unsupported in the container:
 # the image ships no `claude` CLI. Leave `allow_self_modification` false in
 # config.yaml. config.yaml itself must set `vault_path: /vault`.
+# Running a second instance: see config.butler.example.yaml.
 services:
   metalclaw:
     build: .
@@ -11,6 +12,10 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       GITHUB_MCP_TOKEN: ${GITHUB_MCP_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ENTSOE_API_KEY: ${ENTSOE_API_KEY:-}
+      # Local time for "today", calendar days and forecasts.
+      TZ: ${METALCLAW_TZ:-UTC}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434/api/chat}
       METALCLAW_CONFIG: /config/config.yaml
       XDG_CONFIG_HOME: /config

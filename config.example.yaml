@@ -10,6 +10,31 @@ vault_path: /absolute/path/to/ObsidianVault
 # Subdirectory inside the vault for Metalclaw memory files. Created if missing.
 memory_subdir: Metalclaw/Memory
 
+# --- Instance identity (all optional; unset = the standard Metalclaw prompt) ---
+# For a second bot in a family group, start from config.butler.example.yaml.
+# persona: "You are Alfred, a courteous butler."
+# reply_language: Finnish          # default English
+# home_location: Springfield       # default place for weather; used by the brief
+# family:                          # names for the prompt, birthdays for the brief
+#   - {name: Alice, birthday: 1980-05-15, telegram_id: 111111111}
+# Only these tools exist for the model, pipelines and slash commands (names as
+# in /manual, MCP tools included). Unset = all tools, [] = none.
+# allowed_tools: [weather, train_departures]
+
+# --- Data sources (each tool is offered only when its setting is present) ---
+# Published iCal feeds for list_calendar_events. Treat the URLs as secrets.
+# `holiday: true` marks a public-holiday calendar.
+# calendars:
+#   - {name: Family, url: "webcal://calendar.example/published/family"}
+#   - {name: Holidays, url: "https://calendar.example/holidays.ics", holiday: true}
+# ENTSO-E transparency platform key for electricity_prices. Env ENTSOE_API_KEY
+# takes precedence. The zone defaults to Finland.
+# entsoe_api_key: xxxxxxxx
+# electricity_zone: 10YFI-1--------U
+# Palmia restaurant page for school_lunch.
+# school_lunch_url: https://school.example/menu
+# school_lunch_name: Springfield school
+
 # Fastmail JMAP API token. Env FASTMAIL_API_TOKEN takes precedence if set.
 fastmail_api_token: fmu1-xxxxxxxxxxxxxxxx
 
@@ -45,6 +70,14 @@ discord_chat_channels: []
 # "ignored message from unauthorised user id=..." — put that number here.
 telegram_allowed_users: []
 discord_allowed_users: []
+# Group listening (Telegram). Unset: a group works like a private chat, and
+# allowed senders get an answer to every message. Set: the bot stores what is
+# said in exactly these groups, answers any member who tags it or replies to
+# it, and ignores all other groups. Needs privacy mode off in @BotFather.
+# telegram_groups: [-1001234567890]
+# Who may use control commands (/new, /status, /memory, ...). Unset: everyone
+# in telegram_allowed_users.
+# telegram_admin_users: [111111111]
 # Channel ID where Discord heartbeats post. Required for any
 # `heartbeat-discord*.md` file under the memory dir to deliver. Set to a
 # server channel ID for shared visibility, or to a DM channel ID for private.
@@ -155,6 +188,12 @@ heartbeat_interval_seconds: 1800
 # Extra rules appended to the mail pipeline's system prompt.
 # mail_pipeline_instructions: "Invoices from Acme are always action-needed."
 
+# Morning brief: `pipeline: brief` in heartbeat_pipelines, with a `schedule`.
+# Uses whichever of home_location, calendars, entsoe_api_key, school_lunch_url
+# and family are set. Days after today to include, and extra rules:
+# brief_days_ahead: 2
+# brief_instructions: "Leave out electricity prices."
+
 # Allow `/add-tool` to spawn `claude -p` and mutate the bot's own source.
 # Opt-in (default false): `/add-tool` registers and imports arbitrary new
 # Python in `tools/<slug>.py`. Enable only when the frontends are restricted
@@ -194,6 +233,9 @@ session_idle_reset_seconds: 3600
 session_max_messages: 40
 session_max_chars: 60000
 session_tool_result_replay_chars: 2000
+# Permanently delete stored conversations older than this many days (checked at
+# startup and daily). 0 keeps everything.
+# history_retention_days: 0
 
 # Glob patterns (relative to vault_path) excluded from /search and the
 # search_vault tool. Defaults to empty — full vault is searched. ripgrep

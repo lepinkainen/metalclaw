@@ -7,6 +7,10 @@
 2. Else `_schema_from_model(args)` inlines every `$ref` into the referencing node (`_inline_refs`, so nested pydantic models become self-contained `object` specs — no `$defs`), then recursively (`_clean_spec`) strips `title`, collapses `Optional` `anyOf` to a single non-null type, and drops `default: None` keys.
 3. Stores `Tool(func, schema={"type":"function","function":{"name","description","parameters"}}, args_model, parallel_safe)` in `TOOLS[func.__name__]`.
 
+### Availability (`registry.get_tool` / `available_tools`)
+
+`TOOLS` is everything registered; never offer or run a tool from it directly. `get_tool(name)` returns it only if `allowed_tools` permits it and its `configured=lambda cfg: ...` predicate (optional `@tool` argument) is true. `available_tools()` is the filtered dict. Users: chat loop, `/`-tool commands, `read_manual`. Built-in commands that mirror a tool carry `CommandSpec.tool` and are checked by `commands.is_command_allowed`. Within a turn `_chat_with_provider` additionally refuses any call it did not offer (`only_tools` / `exclude_tools`).
+
 ### `parallel_safe`
 
 Opt-in flag (default `False`, never part of the provider-facing schema). `True` means read-only with no ordering dependence: when every call in one model round is `parallel_safe`, `chat_loop._chat_with_provider` runs them concurrently (see `chat-loop.md`). Marked `True`: `weather`, `train_departures`, `list_emails`, `read_email`, `list_email_labels`, `search_vault`, `read_note`, `search_conversation_history`, `list_wilma_messages`, `read_wilma_message`, `find_wilma_message`, `list_wilma_news`, `read_wilma_news`, `get_user_memory`, `list_heartbeat_actions`, `read_manual`, `roll_die`. Everything else stays `False`: memory/heartbeat mutators, `append_to_inbox`, `add_email_label`, `remove_email_label`, `check_new_mail` (writes `_last_candidates`), `mark_emails_reported`, `escalate_to_big_model`, and all MCP tools. A parallel-safe tool must tolerate running in a `tool-N` worker thread alongside other parallel-safe tools (shared caches such as `_FM_SESSION` are idempotent fills; `wilma.get_client()` is locked).
@@ -39,7 +43,10 @@ Ollama and litellm consume this directly (litellm normalises to per-backend form
 | Name | File:line | Args | Returns | Notes |
 |---|---|---|---|---|
 | `roll_die` | `tools.py:18` | `sides: int` | `str` | RNG. |
-| `weather` | `tools.py:94` | `location: str` | `dict` | Geocode via Nominatim → MET Norway forecast. Today + tomorrow summaries, bucketed by the bot's local timezone (met.no timestamps are UTC). Empty timeseries → `ValueError`. |
+| `weather` | `tools.py:94` | `location: str, days?: 1-9, hourly=False` | `dict` | `days` adds `daily` (wind max, UV; uses the met.no `complete` endpoint), `hourly` adds `hourly_today`; without them the output is as before. Geocode via Nominatim → MET Norway forecast. Today + tomorrow summaries, bucketed by the bot's local timezone (met.no timestamps are UTC). Empty timeseries → `ValueError`. |
+| `list_calendar_events` | `tools/calendars.py` | `start_date?, days=1 (≤92), calendar?, query?` | `dict` | iCal feeds from `calendars`, recurrence expanded with `recurring-ical-events`; local times, all-day `end` is the inclusive last day; 10 min in-memory cache per feed; max 100 events (`omitted_events`). One failing feed → `unavailable_calendars`; all failing → error. Rules producing >24 occurrences/day are skipped. |
+| `electricity_prices` | `tools/electricity.py` | `day="today"\|"tomorrow"` | `dict` | ENTSO-E A44, c/kWh excluding VAT, averaged per hour. Omitted points repeat the previous price (forward-filled). `available: false` when not published. |
+| `school_lunch` | `tools/school_lunch.py` | `day?` | `dict` | Palmia HTML page, Finnish section, this + next week. |
 | `train_departures` | `tools.py:175` | `station: str, line?: str, count: int=5` | `dict` | Digitraffic Finnish rail. Station metadata cached 24h (`_station_list`). Line filter fetches `_LINE_FILTER_FETCH` (100) commuter departures and filters client-side. API returns trains ordered by train number, so departures are sorted by `scheduled_time` before cutting to `count`. |
 | `list_emails` | `tools.py:346` | `mailbox="inbox", unread_only=False, from_search?, limit?` | `dict` | Fastmail JMAP. `mailbox="all"` sweeps everywhere except trash/junk/drafts/sent. |
 | `read_email` | `tools.py:494` | `email_id: str` | `dict` | Body + attachments. Truncates at 20000 chars. HTML→markdown via `markdownify`. |
@@ -136,3 +143,7 @@ Currently: `train`, `weather`, `mail`, `search`, `wilma`. Both frontends dispatc
 5. Returns `{"status":"ok","model":"<provider>:<model>","reason","reply"}`.
 
 The local model sees `reply` as a tool result and produces user-facing text. The escalation sub-conversation is **not** appended to the active session history (nor to `turns`) — only the tool result and the synthesized response are.
+
+## URLs that contain secrets
+
+Use `tools._http.fetch_private(url, what, params=)` for feed URLs and query-string API keys. httpx puts the full URL in its exceptions, which would reach the model, the chat and the log; `fetch_private` errors name only `what`. It also caps the response size.

@@ -16,6 +16,15 @@
 |---|---|---|---|
 | `vault_path` | `Path` | **required** | Expanded via `expanduser()`. |
 | `memory_subdir` | `str` | `"Metalclaw/Memory"` | Joined to `vault_path` for `memory_dir` property. |
+| `persona` | `str?` | None | Replaces the opening "You are Metalclaw, a helpful assistant." (`chat_loop._base_prompt`). |
+| `reply_language` | `str?` | None | Language in the always-reply-in rule; None = English. |
+| `home_location` | `str?` | None | Added to the prompt as the default place; enables weather in the brief pipeline. |
+| `family` | `tuple[FamilyMember, ...]` | `()` | `{name, birthday?, telegram_id?}`, `extra="forbid"`. Listed in the prompt; birthdays used by the brief; `telegram_id` maps group senders to names. |
+| `allowed_tools` | `tuple[str, ...]?` | None | Registry names this instance may use. None = all, `[]` = none. Enforced by `registry.get_tool` / `available_tools` and `commands.is_command_allowed`. Unknown names warn at startup. |
+| `calendars` | `tuple[CalendarFeed, ...]` | `()` | `{name, url, holiday=False}`, `extra="forbid"`. `webcal://` → `https://`. URLs are secrets: never log or return them. Enables `list_calendar_events`. |
+| `entsoe_api_key` | `str?` | None | `ENTSOE_API_KEY` env. Enables `electricity_prices`. |
+| `electricity_zone` | `str` | `"10YFI-1--------U"` | ENTSO-E bidding zone (Finland). |
+| `school_lunch_url` / `school_lunch_name` | `str?` / `str` | None / `"school"` | Palmia page. Enables `school_lunch`. |
 | `fastmail_api_token` | `str?` | None | `FASTMAIL_API_TOKEN` env override. |
 | `wilma_url` | `str?` | None | `WILMA_URL` env. e.g. `https://example.inschool.fi`. |
 | `wilma_username` | `str?` | None | `WILMA_USERNAME` env. |
@@ -26,6 +35,8 @@
 | `discord_chat_channels` | `tuple[int, ...]` | `()` | Channels with always-respond behavior. |
 | `telegram_allowed_users` | `tuple[int, ...]` | `()` | Telegram user IDs allowed to message the bot. **Empty = nobody** (deny by default). Checked by `common.is_allowed_user`. |
 | `discord_allowed_users` | `tuple[int, ...]` | `()` | Discord user IDs allowed to message the bot. **Empty = nobody**. Same validator as `discord_chat_channels` (`_coerce_int_tuple`). |
+| `telegram_groups` | `tuple[int, ...]?` | None | Group listening, see `frontends.md`. None = groups behave like private chats; `()` = every group ignored. |
+| `telegram_admin_users` | `tuple[int, ...]` | `()` | Who may run control commands. Empty = `telegram_allowed_users`. |
 | `discord_heartbeat_channel` | `int?` | None | Single dest for all `discord-*` heartbeats. |
 | `provider` | `"ollama"\|"litellm"` | `"ollama"` | Active LLM provider. |
 | `ollama_url` | `str` | `"http://localhost:11434/api/chat"` | `OLLAMA_URL` env. |
@@ -41,6 +52,7 @@
 | `session_max_messages` | `int` | `40` | `Session.load`: replay at most this many recent live messages, cut at a `user` row so tool rounds stay intact (`history.turns_window`). `0` disables. Any trim (idle, window, char budget) sets `Session.history_trimmed` → archived-history note in the system prompt tail. |
 | `session_tool_result_replay_chars` | `int` | `2000` | `Session.load`: `ToolResultMessage.content` from earlier turns longer than this is cut + marker (`_elide_tool_results`); list length unchanged, DB rows untouched, does **not** set `history_trimmed`. `0` disables. |
 | `session_max_chars` | `int` | `60000` | `Session.load`, after elision: drop oldest whole turns (cut at `user` rows) until the replay fits (`_trim_to_char_budget`); newest turn always kept. Sets `history_trimmed`. `0` disables. |
+| `history_retention_days` | `int` | `0` | `bot._prune_history_daily` → `history.prune_before`: deletes `turns` / `turns_fts` / legacy `messages` rows older than this, at startup and daily. `0` = off. |
 | `max_tool_iterations` | `int` | `25` | Chat loop: max tool-call rounds per turn; then one tool-less call forces a text answer. See `chat-loop.md`. |
 | `max_repeated_tool_calls` | `int` | `3` | Chat loop: identical consecutive tool-call sets at this count are refused with an `Error:` result instead of re-run. |
 | `escalation_enabled` | `bool` | `False` | Gates `escalate_to_big_model` + `/big`. |
@@ -60,6 +72,8 @@
 | `mail_ignore_labels` | `tuple[str, ...]` | `()` | Fastmail mailbox names or `Parent/Child` paths (case-insensitive) dropped by the mail pipeline before the model. A bare string is coerced to a one-tuple. Unknown names warn and are ignored. |
 | `mail_pipeline_max_batch` | `int` | `50` | Mails per model call in the mail pipeline; applied **after** label+ledger filtering, oldest first. |
 | `mail_pipeline_instructions` | `str` | `""` | Free-text rules appended to the mail pipeline system prompt (`User's mail rules:`). |
+| `brief_days_ahead` | `int` 0-14 | `2` | Days after today in the morning brief (weather is capped at 9 days). |
+| `brief_instructions` | `str` | `""` | Appended to the brief pipeline system prompt. |
 
 ### `McpServer` (`extra="forbid"` — typo keys fail, unlike `Config`)
 
@@ -89,6 +103,7 @@ _ENV_OVERRIDES = {
     "WILMA_USERNAME": "wilma_username",
     "WILMA_PASSWORD": "wilma_password",
     "WILMA_TOTP_SECRET": "wilma_totp_secret",
+    "ENTSOE_API_KEY": "entsoe_api_key",
 }
 ```
 
