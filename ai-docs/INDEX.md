@@ -22,6 +22,7 @@ AI-only architecture docs. Dense, indexed, cross-referenced. No human-friendly p
 | `mcp-plan.md` | Plan (phase 1 implemented — see Status): MCP client — external MCP server tools bridged into `registry.TOOLS`, config, lifecycle, sync→async dispatch, security. |
 | `pipelines.md` | Watcher pipelines (`pipelines/`): context, trace, shared ledger, mail pipeline stages, heartbeat dispatch via `heartbeat_pipelines`. |
 | `mail-pipeline-plan.md` | Plan (implemented 2026-10-21 — see Status): code-first mail pipeline design, rationale, build-vs-buy, test list. Mermaid chart. |
+| `family-butler-plan.md` | Plan: second instance for a family Telegram group (persona, tool allowlist, calendar/electricity/lunch tools, brief pipeline, group listening). |
 
 ## Source map (line counts)
 
