@@ -48,6 +48,7 @@ _ENV_OVERRIDES = {
     "WILMA_USERNAME": "wilma_username",
     "WILMA_PASSWORD": "wilma_password",
     "WILMA_TOTP_SECRET": "wilma_totp_secret",
+    "ENTSOE_API_KEY": "entsoe_api_key",
 }
 
 Provider = Literal["ollama", "litellm"]
@@ -123,6 +124,29 @@ class FamilyMember(BaseModel):
     telegram_id: int | None = None
 
 
+class CalendarFeed(BaseModel):
+    """One ``calendars:`` entry: a published iCal feed.
+
+    The URL usually contains a secret, so it must never be logged or returned.
+    ``holiday`` marks a public-holiday calendar.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    url: str
+    holiday: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def _http_url(cls, v: str) -> str:
+        if v.startswith("webcal://"):
+            v = "https://" + v.removeprefix("webcal://")
+        if not v.startswith(("https://", "http://")):
+            raise ValueError("calendar url must start with https:// or webcal://")
+        return v
+
+
 class Config(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -136,6 +160,12 @@ class Config(BaseModel):
     # Tools the model and slash commands may use, by registry name (MCP tools
     # included). None means all; an empty list means none.
     allowed_tools: tuple[str, ...] | None = None
+    # Data sources. Each tool is offered only when its setting is present.
+    calendars: tuple[CalendarFeed, ...] = ()
+    entsoe_api_key: str | None = None
+    electricity_zone: str = "10YFI-1--------U"
+    school_lunch_url: str | None = None
+    school_lunch_name: str = "school"
     fastmail_api_token: str | None = None
     wilma_url: str | None = None
     wilma_username: str | None = None

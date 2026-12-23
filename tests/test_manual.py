@@ -2,7 +2,7 @@ import pytest
 
 import config
 import tools  # noqa: F401  — fires @tool registration side-effects
-from registry import TOOLS
+from registry import TOOLS, available_tools
 from tools import manual as manual_tool
 
 
@@ -80,7 +80,7 @@ def test_read_manual_tools_reference_includes_live_tool_list(vault):
     res = manual_tool.read_manual("tools-reference")
     assert res["section"] == "tools-reference"
     body = res["markdown"]
-    for name in TOOLS:
+    for name in available_tools():
         assert f"### {name}" in body, f"tools-reference missing entry for {name}"
 
 

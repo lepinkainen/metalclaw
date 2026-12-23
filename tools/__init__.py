@@ -5,8 +5,10 @@ submodule. ``bot.py`` does ``import tools`` at runtime in ``_async_main()`` to
 populate the global ``registry.TOOLS`` dict before any provider runs.
 """
 
+from .calendars import list_calendar_events
 from .conversation_history import search_conversation_history
 from .dice import roll_die
+from .electricity import electricity_prices
 from .escalation import escalate_to_big_model
 from .heartbeat_tools import (
     cancel_heartbeat_action,
@@ -31,6 +33,7 @@ from .memory_tools import (
     get_user_memory,
     set_user_preference,
 )
+from .school_lunch import school_lunch
 from .search import read_note, search_vault
 from .system_info import system_info
 from .trains import train_departures
@@ -51,10 +54,12 @@ __all__ = [
     "cancel_heartbeat_action",
     "check_new_mail",
     "create_heartbeat_action",
+    "electricity_prices",
     "escalate_to_big_model",
     "find_wilma_message",
     "forget_user_memory",
     "get_user_memory",
+    "list_calendar_events",
     "list_email_labels",
     "list_emails",
     "list_heartbeat_actions",
@@ -68,6 +73,7 @@ __all__ = [
     "read_wilma_news",
     "remove_email_label",
     "roll_die",
+    "school_lunch",
     "search_conversation_history",
     "search_vault",
     "set_user_preference",

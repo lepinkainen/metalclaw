@@ -7,6 +7,7 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "discord.py>=2.3,<3.0",
     "httpx>=0.28.1",
+    "icalendar>=7.3.3",
     "litellm>=1.108.4",
     "markdown-it-py>=3.0",
     "markdownify>=0.13",
@@ -16,6 +17,7 @@ dependencies = [
     "pydantic-settings>=2.14.2",
     "python-telegram-bot>=22.8",  # older releases allow httpx 0.29, so the resolver downgrades to them
     "pyyaml>=6.0",
+    "recurring-ical-events>=3.10.3",
     "tenacity>=9.2.1",  # litellm imports it for num_retries but no longer declares it
 ]
 
