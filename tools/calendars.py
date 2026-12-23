@@ -21,13 +21,14 @@ _CACHE_TTL_SECONDS = 600
 _MAX_DAYS = 92
 _MAX_EVENTS = 100
 _DESCRIPTION_LIMIT = 500
+_MAX_RECURRING_LENGTH = timedelta(days=31)
 
 # url -> (monotonic fetch time, parsed calendar)
 _cache: dict[str, tuple[float, icalendar.Component]] = {}
 _cache_lock = threading.Lock()
 
 
-def _repeats_too_often(event: icalendar.Component) -> bool:
+def _repeats_too_often(event: Any) -> bool:
     """True for a rule that can produce more than 24 occurrences per day.
 
     Anyone can send an invitation, and expanding ``FREQ=SECONDLY`` over a few
@@ -46,6 +47,17 @@ def _repeats_too_often(event: icalendar.Component) -> bool:
     return False
 
 
+def _is_costly(event: Any) -> bool:
+    """True for a recurring event that would be expensive to expand."""
+    if "RRULE" not in event:
+        return False
+    try:
+        too_long = event.end - event.start > _MAX_RECURRING_LENGTH
+    except Exception:  # noqa: BLE001 unusable dates: the library skips the event
+        return True
+    return too_long or _repeats_too_often(event)
+
+
 def _load_feed(feed: CalendarFeed) -> icalendar.Component:
     with _cache_lock:
         hit = _cache.get(feed.url)
@@ -57,14 +69,10 @@ def _load_feed(feed: CalendarFeed) -> icalendar.Component:
     except ValueError:
         # The parser quotes the offending line; keep feed content out of errors.
         raise RuntimeError(f"calendar {feed.name!r}: not a valid iCal feed") from None
-    kept = [
-        c
-        for c in parsed.subcomponents
-        if c.name != "VEVENT" or not _repeats_too_often(c)
-    ]
+    kept = [c for c in parsed.subcomponents if c.name != "VEVENT" or not _is_costly(c)]
     if skipped := len(parsed.subcomponents) - len(kept):
         log.warning(
-            "calendar %r: skipped %d event(s) that repeat too often",
+            "calendar %r: skipped %d recurring event(s) too costly to expand",
             feed.name,
             skipped,
         )

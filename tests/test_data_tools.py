@@ -384,6 +384,8 @@ def test_events_repeating_too_often_are_skipped(settings, monkeypatch, rule):
     settings(calendars=[FEED])
     feed = _ics(
         f"UID:1\nSUMMARY:Flood\nDTSTART:20260612T050000Z\nRRULE:{rule}",
+        "UID:3\nSUMMARY:Endless\nDTSTART:19700101T050000Z\n"
+        "DTEND:20700101T050000Z\nRRULE:FREQ=DAILY",
         "UID:2\nSUMMARY:Real\nDTSTART:20260612T060000Z\nRRULE:FREQ=DAILY;BYHOUR=6,9",
     )
     _serve(monkeypatch, {"cal.example": httpx.Response(200, content=feed)})
