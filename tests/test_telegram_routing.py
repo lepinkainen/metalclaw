@@ -259,7 +259,7 @@ def replies(monkeypatch):
     async def reply(update, text):
         out.append(text)
 
-    async def status(send):
+    async def status(send, scope):
         await send("STATUS")
 
     monkeypatch.setattr(tg, "_tg_reply", reply)
@@ -379,5 +379,24 @@ def test_private_reminders_stay_out_of_the_group(settings):
     assert create(group, "hi", channel=private)["error"] == "channel_not_allowed"
     assert create(private, "party", channel=group)["status"] == "created"
 
+    # Commands an admin may run in the group must not show it either.
+    def shown(scope):
+        out = []
+
+        async def run():
+            async def send(text):
+                out.append(text)
+
+            await common.run_status(send, scope)
+            await common.run_heartbeat(send, scope, "")
+
+        asyncio.run(run())
+        assert all("water the plants" in text for text in out) and len(out) == 2
+        return ["gift" in text for text in out]
+
+    assert shown(group) == [False, False]
+    assert shown(private) == [True, True]
+
     settings()  # without group listening: one user, everything visible
+    assert shown(group) == [True, True]
     assert "buy the gift" in listed(group)

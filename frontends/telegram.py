@@ -294,7 +294,7 @@ async def _dispatch_command_locked(
         _telegram_show_tools[chat_id] = new
         await _tg_reply(update, reply)
     elif canon == "status":
-        await common.run_status(send)
+        await common.run_status(send, scope)
     elif canon == "usage":
         await common.run_usage(send)
     elif canon == "new":

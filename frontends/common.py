@@ -313,14 +313,21 @@ async def run_heartbeat(
         await send("\n".join([*lines, f"ledger read failed: {e}"]))
         return
 
-    if ledger.actions:
+    # The reply is read by everyone in the chat, so an admin's private
+    # reminders must not show up when the command is used in a group.
+    visible = cfg.visible_scopes(scope)
+    active = [a for a in ledger.actions if visible is None or a.channel in visible]
+    completed = [
+        c for c in ledger.completed if visible is None or c.get("channel") in visible
+    ]
+    if active:
         lines.append("active actions:")
-        lines.extend(_format_action_line(a) for a in ledger.actions)
+        lines.extend(_format_action_line(a) for a in active)
     else:
         lines.append("no active actions — ask the bot to schedule one")
 
-    if ledger.completed:
-        recent = ledger.completed[-5:]
+    if completed:
+        recent = completed[-5:]
         lines.append(f"recent completed (last {len(recent)}):")
         for c in recent:
             done_at = c.get("completed_at", "?")
@@ -407,8 +414,8 @@ async def run_text_turn(
     await send(clean_reply)
 
 
-async def run_status(send: SendFn) -> None:
-    await send(format_status())
+async def run_status(send: SendFn, scope: str | None = None) -> None:
+    await send(format_status(scope))
 
 
 async def run_usage(send: SendFn) -> None:

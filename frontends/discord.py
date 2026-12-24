@@ -213,7 +213,7 @@ async def _discord_dispatch_command(
         _discord_show_tools[channel_id] = new
         await _discord_send(message.channel, reply)
     elif canon == "status":
-        await common.run_status(send)
+        await common.run_status(send, scope)
     elif canon == "usage":
         await common.run_usage(send)
     elif canon == "new":
