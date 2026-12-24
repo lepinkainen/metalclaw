@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
+import icalendar
 import pytest
 
 import config
@@ -399,3 +400,34 @@ def test_oversized_feed_is_refused(settings, monkeypatch):
     _serve(monkeypatch, {"cal.example": httpx.Response(200, content=b"x" * 50)})
     with pytest.raises(RuntimeError, match="could not read calendars"):
         calendars.list_calendar_events(date(2026, 6, 12))
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "DTSTART:20700101T050000Z\nDTEND:19700101T050000Z\nRRULE:FREQ=DAILY",
+        (
+            "DTSTART:19700101T050000Z\nDTEND:20700101T050000Z\n"
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20260612T060000Z"
+        ),
+        (
+            "DTSTART:19700101T050000Z\nDTEND:19700101T060000Z\n"
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20260612T060000Z"
+        ),
+    ],
+    ids=["end-before-start", "long-override", "far-moved-override"],
+)
+def test_disguised_costly_events_are_detected(event):
+    feed = icalendar.Calendar.from_ical(_ics(f"UID:1\nSUMMARY:x\n{event}"))
+    assert calendars._is_costly(feed.walk("VEVENT")[0])
+
+
+def test_ordinary_overrides_are_kept():
+    feed = icalendar.Calendar.from_ical(
+        _ics(
+            "UID:1\nSUMMARY:x\nDTSTART:20260613T060000Z\nDTEND:20260613T070000Z\n"
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20260612T060000Z",
+            "UID:1\nSUMMARY:x\nDTSTART:20260901T060000Z\nRECURRENCE-ID:20260619T060000Z",
+        )
+    )
+    assert not any(calendars._is_costly(e) for e in feed.walk("VEVENT"))

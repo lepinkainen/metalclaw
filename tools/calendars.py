@@ -49,10 +49,16 @@ def _repeats_too_often(event: Any) -> bool:
 
 def _is_costly(event: Any) -> bool:
     """True for a recurring event that would be expensive to expand."""
-    if "RRULE" not in event:
+    changed = event.get("RECURRENCE-ID")
+    # An override with RANGE=THISANDFUTURE reshapes every later occurrence.
+    reshapes = changed is not None and "RANGE" in changed.params
+    if "RRULE" not in event and not reshapes:
         return False
     try:
-        too_long = event.end - event.start > _MAX_RECURRING_LENGTH
+        # abs(): an end before the start widens the search just as much.
+        too_long = abs(event.end - event.start) > _MAX_RECURRING_LENGTH
+        if reshapes:
+            too_long |= abs(event.start - changed.dt) > _MAX_RECURRING_LENGTH
     except Exception:  # noqa: BLE001 unusable dates: the library skips the event
         return True
     return too_long or _repeats_too_often(event)
