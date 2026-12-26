@@ -63,6 +63,7 @@ tools/trains.py   133   train_departures
 tools/weather.py  ~215  forecast; optional daily/hourly
 tools/calendars.py ~215 list_calendar_events (iCal feeds)
 tools/electricity.py ~165 electricity_prices (ENTSO-E)
+tools/dated_notes.py ~140 add/list/remove_dated_note (shown in the brief)
 tools/school_lunch.py ~110 school_lunch (Palmia page)
 tools/wilma.py    247   list_wilma_messages, read_wilma_message, find_wilma_message, list_wilma_news, read_wilma_news
 frontends/common  503   allowlist, scope helpers, run_* runners, Debouncer, /add-tool pump; re-exports the three below

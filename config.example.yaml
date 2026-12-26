@@ -189,6 +189,7 @@ heartbeat_interval_seconds: 1800
 # mail_pipeline_instructions: "Invoices from Acme are always action-needed."
 
 # Morning brief: `pipeline: brief` in heartbeat_pipelines, with a `schedule`.
+# Also turns on dated notes ("remember that Thursday is a school trip").
 # Uses whichever of home_location, calendars, entsoe_api_key, school_lunch_url
 # and family are set. Days after today to include, and extra rules:
 # brief_days_ahead: 2
@@ -235,6 +236,7 @@ session_max_chars: 60000
 session_tool_result_replay_chars: 2000
 # Permanently delete stored conversations older than this many days (checked at
 # startup and daily). 0 keeps everything.
+# Notes for a day are deleted this long after the day has passed.
 # history_retention_days: 0
 
 # Glob patterns (relative to vault_path) excluded from /search and the

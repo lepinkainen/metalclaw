@@ -87,6 +87,10 @@ for urgent mail every 30 minutes") and the model records an action in a
 bot-owned ledger at `<vault>/<memory_subdir>/heartbeat.yaml` using its
 `create_heartbeat_action` tool. Three kinds exist:
 
+If a daily brief is scheduled, you can also save a note for a day ("remember
+that Bob has a school trip on Thursday"). It appears in the brief on that day
+and the days just before it.
+
 - `at` — one-shot at a timestamp. Naive times are your local time.
 - `cron` — selected weekdays at one local time in an IANA timezone.
 - `every` — a fixed interval in seconds.

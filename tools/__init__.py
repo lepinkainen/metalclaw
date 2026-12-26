@@ -7,6 +7,7 @@ populate the global ``registry.TOOLS`` dict before any provider runs.
 
 from .calendars import list_calendar_events
 from .conversation_history import search_conversation_history
+from .dated_notes import add_dated_note, list_dated_notes, remove_dated_note
 from .dice import roll_die
 from .electricity import electricity_prices
 from .escalation import escalate_to_big_model
@@ -47,6 +48,7 @@ from .wilma import (
 )
 
 __all__ = [
+    "add_dated_note",
     "add_email_label",
     "add_user_fact",
     "add_user_instruction",
@@ -60,6 +62,7 @@ __all__ = [
     "forget_user_memory",
     "get_user_memory",
     "list_calendar_events",
+    "list_dated_notes",
     "list_email_labels",
     "list_emails",
     "list_heartbeat_actions",
@@ -71,6 +74,7 @@ __all__ = [
     "read_note",
     "read_wilma_message",
     "read_wilma_news",
+    "remove_dated_note",
     "remove_email_label",
     "roll_die",
     "school_lunch",

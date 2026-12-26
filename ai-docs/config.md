@@ -52,7 +52,7 @@
 | `session_max_messages` | `int` | `40` | `Session.load`: replay at most this many recent live messages, cut at a `user` row so tool rounds stay intact (`history.turns_window`). `0` disables. Any trim (idle, window, char budget) sets `Session.history_trimmed` → archived-history note in the system prompt tail. |
 | `session_tool_result_replay_chars` | `int` | `2000` | `Session.load`: `ToolResultMessage.content` from earlier turns longer than this is cut + marker (`_elide_tool_results`); list length unchanged, DB rows untouched, does **not** set `history_trimmed`. `0` disables. |
 | `session_max_chars` | `int` | `60000` | `Session.load`, after elision: drop oldest whole turns (cut at `user` rows) until the replay fits (`_trim_to_char_budget`); newest turn always kept. Sets `history_trimmed`. `0` disables. |
-| `history_retention_days` | `int` | `0` | `bot._prune_history_daily` → `history.prune_before`: deletes `turns` / `turns_fts` / legacy `messages` rows older than this, at startup and daily. `0` = off. |
+| `history_retention_days` | `int` | `0` | `bot._prune_history_daily` → `history.prune_before`: deletes `turns` / `turns_fts` / legacy `messages` rows older than this, and `dated_notes` whose day passed that long ago, at startup and daily. `0` = off. |
 | `max_tool_iterations` | `int` | `25` | Chat loop: max tool-call rounds per turn; then one tool-less call forces a text answer. See `chat-loop.md`. |
 | `max_repeated_tool_calls` | `int` | `3` | Chat loop: identical consecutive tool-call sets at this count are refused with an `Error:` result instead of re-run. |
 | `escalation_enabled` | `bool` | `False` | Gates `escalate_to_big_model` + `/big`. |

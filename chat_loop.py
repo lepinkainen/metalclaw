@@ -126,6 +126,11 @@ _HEARTBEAT_RULES = (
     "cancel_heartbeat_action to remove one. Do not store reminders in memory. "
 )
 
+_DATED_NOTE_RULES = (
+    "When someone asks you to remember something about a particular day, call "
+    "add_dated_note, not a memory tool: the note then appears in the daily brief. "
+)
+
 _MANUAL_RULE = (
     "When asked about your own features, slash commands, memory, heartbeat, "
     "escalation, self-modification, or frontends, call read_manual rather "
@@ -185,6 +190,8 @@ def _base_prompt() -> str:
         base += _MEMORY_RULES
     if is_tool_allowed("create_heartbeat_action"):
         base += _HEARTBEAT_RULES
+    if get_tool("add_dated_note") is not None:
+        base += _DATED_NOTE_RULES
     if is_tool_allowed("read_manual"):
         base += _MANUAL_RULE
     base = base.rstrip()
