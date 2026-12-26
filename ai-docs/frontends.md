@@ -117,3 +117,19 @@ Removes `<@123>` and `<@!123>` (nickname form) from text before parsing. Necessa
 5. Add scope helpers in `common.py` (`<name>_scope`, `parse_<name>_scope`).
 6. Update `bot._async_main` to start/stop conditionally on a token (and the "at least one frontend" check).
 7. Keep the channel `name` equal to the scope prefix so `channels.for_scope`'s `prefix-before-"-"` rule works unchanged.
+
+## Telegram group listening (`telegram_groups`)
+
+Helpers: `frontends/telegram_groups.py` (pure). Routing: `_telegram_handle_message`. Tests: `tests/test_telegram_routing.py`; its first section pins the behaviour without the setting.
+
+- `telegram_groups` None → groups go through the sender allowlist and every message is answered, as in a private chat.
+- Set → for chats of type group/supergroup the **chat list replaces the sender allowlist**: any human member of a listed group may talk to the bot; unlisted groups are ignored with a WARNING that names the id. Messages from bots, and from admins posting anonymously (`user.is_bot`), are ignored.
+- Addressed = `@username` mention, text mention, or reply to a bot message (`is_addressed`). Turn text: `Name: [replying to X: quote]\ntext`, own mention removed.
+- Not addressed → `_store_background`: `Session.append_run(scope, [UserMessage("Name: text")])` under `_chat_lock`; no model call, no reply, text not logged.
+- Debounce key is `(chat_id, user_id)`; an untagged message from someone whose tagged one is still buffered joins that question.
+- Name: `family[].telegram_id` match, else Telegram first name.
+- `chat_loop._GROUP_RULES` is added to the prompt when the list is non-empty.
+- `Config.visible_scopes(scope)` then limits `search_conversation_history`, the heartbeat tools and the reminder summary in the prompt to the groups plus the current chat, so nothing from a private chat surfaces in the group. `memory.md` is NOT scoped: it is shared by everyone who talks to the instance.
+- Control commands (all except `/help` and `TOOL_COMMANDS`) need `common.is_admin`. Outside listening groups with no `telegram_admin_users`, nothing changes.
+- Edited messages are ignored everywhere. Photos and captions are not handled.
+- Needs BotFather privacy mode off, then a re-add of the bot. A group that becomes a supergroup gets a new id.

@@ -6,6 +6,7 @@ import pytest
 
 import chat_loop
 import history
+import registry
 import tools
 from chat_loop import (
     Session,
@@ -178,7 +179,7 @@ def test_load_char_trim_sets_flag_and_commits_delta(cfg_file, write_config):
 
 def test_trimmed_note_survives_memory_mutator(monkeypatch):
     monkeypatch.setitem(
-        chat_loop.TOOLS,
+        registry.TOOLS,
         "add_user_fact",
         Tool(func=lambda **_: "ok", schema={"type": "function"}),
     )
@@ -240,7 +241,7 @@ def test_big_caps_older_results_but_keeps_latest_round(
 def test_escalation_own_tool_rounds_pass_through(cfg_file, write_config, monkeypatch):
     write_config(cfg_file, escalation_enabled=True, escalation_tool_result_max_chars=10)
     monkeypatch.setitem(
-        chat_loop.TOOLS,
+        registry.TOOLS,
         "read_note",
         Tool(func=lambda **_: "z" * 500, schema={"type": "function"}),
     )

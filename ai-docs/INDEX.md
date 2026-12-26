@@ -22,6 +22,7 @@ AI-only architecture docs. Dense, indexed, cross-referenced. No human-friendly p
 | `mcp-plan.md` | Plan (phase 1 implemented — see Status): MCP client — external MCP server tools bridged into `registry.TOOLS`, config, lifecycle, sync→async dispatch, security. |
 | `pipelines.md` | Watcher pipelines (`pipelines/`): context, trace, shared ledger, mail pipeline stages, heartbeat dispatch via `heartbeat_pipelines`. |
 | `mail-pipeline-plan.md` | Plan (implemented 2026-10-21 — see Status): code-first mail pipeline design, rationale, build-vs-buy, test list. Mermaid chart. |
+| `family-butler-plan.md` | Plan (steps 1-5 implemented, step 6 is deployment): second instance for a family Telegram group (persona, tool allowlist, calendar/electricity/lunch tools, brief pipeline, group listening). |
 
 ## Source map (line counts)
 
@@ -34,7 +35,7 @@ config.py         252   pydantic Config, yaml load, env merge, lru_cache
 memory.py         395   Memory dataclass, parse/render, file lock, mutators, forget
 heartbeat.py     1240   ledger, schedule, run_tick, state rows, backoff, pipeline dispatch
 history.py        600   shared locked sqlite: turns + legacy messages + usage + heartbeat_state + known_chats + reported_items + pipeline_runs
-pipelines/       ~250   watcher pipelines: context.py (Outcome/Trace/Ledger/PipelineContext), mail.py (code-first mail check), REGISTRY
+pipelines/       ~250   watcher pipelines: context.py (Outcome/Trace/Ledger/PipelineContext), mail.py (code-first mail check), brief.py (morning brief), REGISTRY
 self_change.py     84   busy_slot()/is_busy()/SelfModificationBusy + git/subprocess helpers for live_tool
 live_tool.py      385   /add-tool: spawn `claude -p`, focused gates, async approval, changes.jsonl
 telegram_format.py 146  CommonMark→Telegram HTML
@@ -59,14 +60,18 @@ tools/memory_tools 120  five memory mutator/reader tools
 tools/search.py    75   search_vault, read_note
 tools/system_info.py 85 system_info (host snapshot via psutil)
 tools/trains.py   133   train_departures
-tools/weather.py  148
+tools/weather.py  ~215  forecast; optional daily/hourly
+tools/calendars.py ~215 list_calendar_events (iCal feeds)
+tools/electricity.py ~165 electricity_prices (ENTSO-E)
+tools/school_lunch.py ~110 school_lunch (Palmia page)
 tools/wilma.py    247   list_wilma_messages, read_wilma_message, find_wilma_message, list_wilma_news, read_wilma_news
 frontends/common  503   allowlist, scope helpers, run_* runners, Debouncer, /add-tool pump; re-exports the three below
 frontends/commands 407  COMMANDS spec, canonicalize/help, tool-command parsers/formatters, TOOL_COMMANDS
 frontends/status  163   format_status/format_usage, RecentWarnings ring buffer
 frontends/tool_status 229 split_message, format_tool_status, ToolStatusReporter, parse_tools_arg
 frontends/discord 417
-frontends/telegram 471
+frontends/telegram ~560
+frontends/telegram_groups ~95 group listening helpers (addressed?, names, quotes)
 ```
 
 No `frontends/cli.py`: the CLI REPL (prompt_toolkit + rich, `/self-edit`, `/think`) was removed; the bot is headless.

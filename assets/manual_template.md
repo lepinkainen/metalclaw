@@ -167,6 +167,8 @@ rendering and routing:
   Slash commands are registered as Telegram bot commands so they appear
   in the in-app menu. The bot replies only to users listed in
   `telegram_allowed_users` (empty = nobody), in DMs and groups alike.
+  With `telegram_groups` set it instead reads along in those groups and
+  answers any member who mentions it or replies to one of its messages.
 
 - **Discord** — per-`channel.id` short-term session. Replies are sent
   as raw CommonMark (Discord renders it natively) and split at 2000

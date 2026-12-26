@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 import history
+from config import get_config
 from registry import tool
 
 log = logging.getLogger(__name__)
@@ -50,7 +51,10 @@ class _SearchConversationHistoryArgs(BaseModel):
 def search_conversation_history(query: str, limit: int = 10) -> dict[str, Any]:
     limit = max(1, min(limit, 50))
     log.info("search_conversation_history query=%r limit=%d", query, limit)
-    rows = history.search_messages(query, limit)
+    import chat_loop  # local: chat_loop is not importable at registration time
+
+    visible = get_config().visible_scopes(chat_loop.current_scope.get())
+    rows = history.search_messages(query, limit, visible)
     log.info("search_conversation_history matches=%d", len(rows))
     return {
         "matches": [

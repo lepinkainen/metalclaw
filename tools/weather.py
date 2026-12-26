@@ -12,6 +12,8 @@ log = logging.getLogger(__name__)
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
 _METNO = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+# Same data plus fields the compact format leaves out, such as the UV index.
+_METNO_COMPLETE = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
 
 
 def _geocode(location: str) -> tuple[float, float, str]:
@@ -76,9 +78,62 @@ def _day_summary(entries: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _max_detail(entries: list[dict[str, Any]], key: str) -> float | None:
+    values = [
+        v
+        for e in entries
+        if (v := e["data"]["instant"]["details"].get(key)) is not None
+    ]
+    return max(values) if values else None
+
+
+def _daily_forecast(
+    by_day: dict[str, list[dict[str, Any]]], first: str, days: int
+) -> list[dict[str, Any]]:
+    out = []
+    for day in sorted(d for d in by_day if d >= first)[:days]:
+        entries = by_day[day]
+        row = {"date": day, **_day_summary(entries)}
+        row["wind_max_m_s"] = _max_detail(entries, "wind_speed")
+        uv = _max_detail(entries, "ultraviolet_index_clear_sky")
+        if uv is not None:
+            row["uv_index_max"] = uv
+        out.append(row)
+    return out
+
+
+def _hourly_forecast(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for e in entries:
+        details = e["data"]["instant"]["details"]
+        row = {
+            "time": _local_time(e).strftime("%H:%M"),
+            "condition": _normalise_condition(
+                _extract_symbol(e["data"], ("next_1_hours", "next_6_hours"))
+                or "unknown"
+            ),
+            "temperature_c": details["air_temperature"],
+            "wind_m_s": details["wind_speed"],
+        }
+        rain = (e["data"].get("next_1_hours") or {}).get("details", {})
+        if "precipitation_amount" in rain:
+            row["precipitation_mm"] = rain["precipitation_amount"]
+        out.append(row)
+    return out
+
+
 class _WeatherArgs(BaseModel):
     location: str = Field(
         description="City or place name (e.g. 'Tokyo', 'Oslo', 'New York')"
+    )
+    days: int | None = Field(
+        default=None,
+        ge=1,
+        le=9,
+        description="Set only for a longer forecast: number of days including today, with wind and UV index.",
+    )
+    hourly: bool = Field(
+        default=False, description="Also return the rest of today hour by hour."
     )
 
 
@@ -87,11 +142,15 @@ class _WeatherArgs(BaseModel):
     args=_WeatherArgs,
     parallel_safe=True,
 )
-def weather(location: str) -> dict[str, Any]:
-    log.info("weather location=%r", location)
+def weather(
+    location: str, days: int | None = None, hourly: bool = False
+) -> dict[str, Any]:
+    log.info("weather location=%r days=%s hourly=%s", location, days, hourly)
     lat, lon, display_name = _geocode(location)
 
-    resp = HTTP.get(_METNO, params={"lat": lat, "lon": lon})
+    resp = HTTP.get(
+        _METNO_COMPLETE if days else _METNO, params={"lat": lat, "lon": lon}
+    )
     resp.raise_for_status()
     timeseries = resp.json()["properties"]["timeseries"]
     log.debug(
@@ -149,6 +208,10 @@ def weather(location: str) -> dict[str, Any]:
         result["today"] = _day_summary(by_day[today_str])
     if tomorrow_str in by_day:
         result["tomorrow"] = _day_summary(by_day[tomorrow_str])
+    if days:
+        result["daily"] = _daily_forecast(by_day, today_str, days)
+    if hourly:
+        result["hourly_today"] = _hourly_forecast(by_day.get(today_str, []))
 
     log.info(
         "weather done place=%r temp=%s today=%s tomorrow=%s",

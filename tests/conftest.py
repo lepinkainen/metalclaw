@@ -12,6 +12,7 @@ _ENV_VARS = (
     "WILMA_USERNAME",
     "WILMA_PASSWORD",
     "WILMA_TOTP_SECRET",
+    "ENTSOE_API_KEY",
 )
 
 

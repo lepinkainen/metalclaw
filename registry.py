@@ -5,6 +5,8 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
+from config import Config, get_config
+
 log = logging.getLogger(__name__)
 
 
@@ -25,9 +27,38 @@ class Tool:
     # True only for read-only tools with no ordering dependence: chat_loop may
     # run several of them from one model round concurrently in worker threads.
     parallel_safe: bool = False
+    # Tool exists only when this returns True for the current config (e.g. its
+    # API key is set). None = always offered.
+    configured: Callable[[Config], bool] | None = None
 
 
 TOOLS: dict[str, Tool] = {}
+
+
+def is_tool_allowed(name: str) -> bool:
+    """True unless ``allowed_tools`` is set and leaves ``name`` out."""
+    allowed = get_config().allowed_tools
+    return allowed is None or name in allowed
+
+
+def get_tool(name: str) -> Tool | None:
+    """The tool if it is registered, allowed and configured in this instance.
+
+    Everything that offers or runs a tool goes through here (or
+    ``available_tools``), so a blocked tool cannot run even if the model
+    invents a call to it.
+    """
+    found = TOOLS.get(name)
+    if found is None or not is_tool_allowed(name):
+        return None
+    if found.configured is not None and not found.configured(get_config()):
+        return None
+    return found
+
+
+def available_tools() -> dict[str, Tool]:
+    """Registered tools this instance offers, in registration order."""
+    return {name: t for name in TOOLS if (t := get_tool(name)) is not None}
 
 
 def _inline_refs(node: Any, defs: dict[str, Any]) -> Any:
@@ -88,11 +119,13 @@ def tool(
     description: str,
     args: type[BaseModel] | None = None,
     parallel_safe: bool = False,
+    configured: Callable[[Config], bool] | None = None,
 ):
     """Register a function as a callable tool. ``args`` is a pydantic model whose
     fields define the tool's JSON schema; pass ``None`` for zero-argument tools.
     ``parallel_safe=True`` marks a read-only tool that may run concurrently with
-    other parallel-safe calls from the same model round (never sent to providers)."""
+    other parallel-safe calls from the same model round (never sent to providers).
+    ``configured`` hides the tool until the config it needs is present."""
     parameters = _schema_from_model(args) if args is not None else _EMPTY_PARAMETERS
 
     def decorator[F: _ToolFunction](func: F) -> F:
@@ -108,6 +141,7 @@ def tool(
             },
             args_model=args,
             parallel_safe=parallel_safe,
+            configured=configured,
         )
         log.debug(
             "registry: tool registered name=%s (total=%d)", func.__name__, len(TOOLS)

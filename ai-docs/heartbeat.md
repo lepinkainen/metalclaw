@@ -155,4 +155,4 @@ Heartbeat ticks themselves run with `current_scope` set to `None` — actions ca
 
 Pipeline actions are not creatable through these tools: they come from `heartbeat_pipelines` in config (or a hand-written `pipeline:` key on a ledger action — parsed by `_action_from_dict`, round-trips through `to_dict`).
 
-All three are auto-registered via `tools/__init__.py → from .heartbeat_tools import …`. The model is told (in `_SYSTEM_PROMPT_BASE`) to use these for reminders/scheduled checks/watch requests instead of stuffing them into memory.
+All three are auto-registered via `tools/__init__.py → from .heartbeat_tools import …`. The model is told (in `chat_loop._HEARTBEAT_RULES`) to use these for reminders/scheduled checks/watch requests instead of stuffing them into memory.

@@ -1,0 +1,90 @@
+# Example: a second instance for a family Telegram group.
+#
+# It must share NOTHING with your personal bot: use its own bot token, vault
+# directory (memory and reminders live there) and data volume. With compose:
+#
+#   cp config.butler.example.yaml butler.yaml        # and edit
+#   cat > butler.env <<EOF
+#   TELEGRAM_BOT_TOKEN=...                           # a new bot from @BotFather
+#   DISCORD_BOT_TOKEN=
+#   GEMINI_API_KEY=...
+#   ENTSOE_API_KEY=...
+#   METALCLAW_CONFIG_FILE=./butler.yaml
+#   METALCLAW_VAULT=./butler-vault
+#   METALCLAW_HOSTNAME=butler
+#   METALCLAW_TZ=Europe/Helsinki
+#   EOF
+#   mkdir -p butler-vault   # must be writable by the container user (uid 1000)
+#   docker compose -p butler --env-file butler.env up -d --build
+#
+# `-p butler` gives it separate containers and volumes.
+#
+# Telegram: in @BotFather turn privacy mode off (/setprivacy), THEN add the bot
+# to the group; if it is already there, remove and re-add it. Otherwise
+# Telegram delivers only messages that tag it. Tell the group that the bot
+# reads along, and that recent conversation goes to the model provider when
+# someone tags it. Changing a group into a supergroup changes its ID.
+
+vault_path: /vault
+
+persona: >-
+  You are Alfred, the household's butler. You are formal, courteous and dryly
+  witty, and always brief.
+reply_language: Finnish
+home_location: Springfield
+family:
+  - {name: Alice, birthday: 1980-05-15, telegram_id: 111111111}
+  - {name: Bob, birthday: 2012-11-22}
+
+provider: litellm
+litellm_model: gemini/gemini-2.5-flash
+
+# Only these tools. No mail, Wilma or vault access.
+allowed_tools:
+  - weather
+  - train_departures
+  - list_calendar_events
+  - electricity_prices
+  - school_lunch
+  - search_conversation_history
+  - get_user_memory
+  - add_user_fact
+  - add_user_instruction
+  - set_user_preference
+  - forget_user_memory
+  - create_heartbeat_action
+  - list_heartbeat_actions
+  - cancel_heartbeat_action
+
+# Group ID: add the bot, write something, and read the log line
+# "ignored message from unlisted group id=...".
+telegram_groups: [-1001234567890]
+telegram_admin_users: [111111111]
+# Private chats with the bot. Their history and reminders stay out of the group,
+# but long-term memory is shared: do not ask it to remember secrets.
+telegram_allowed_users: [111111111]
+show_tool_calls: false
+
+calendars:
+  - {name: Family, url: "webcal://calendar.example/published/family"}
+  - {name: Holidays, url: "https://calendar.example/holidays.ics", holiday: true}
+# entsoe_api_key: set ENTSOE_API_KEY instead
+school_lunch_url: https://school.example/menu
+school_lunch_name: Springfield school
+
+# The brief is sent on the first tick after 07:30, so keep the interval short.
+# On the very first start after 07:30 it is sent right away.
+heartbeat_interval_seconds: 300
+heartbeat_default_channel: telegram--1001234567890
+heartbeat_pipelines:
+  - pipeline: brief
+    schedule:
+      days: [mon, tue, wed, thu, fri, sat, sun]
+      time: "07:30"
+      timezone: Europe/Helsinki
+brief_days_ahead: 2
+
+# A family chat is busier than a private one.
+session_idle_reset_seconds: 86400
+session_max_messages: 150
+history_retention_days: 30

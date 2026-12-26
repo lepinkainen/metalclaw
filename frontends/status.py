@@ -43,8 +43,10 @@ def _fmt_td(td: timedelta) -> str:
     return (f"{d}d " if d else "") + f"{h}h {m}m"
 
 
-def format_status() -> str:
+def format_status(scope: str | None = None) -> str:
+    """The /status reply, showing only reminders that ``scope`` may see."""
     cfg = get_config()
+    visible = cfg.visible_scopes(scope)
     model = cfg.model if cfg.provider == "ollama" else cfg.litellm_model
     lines = [
         f"provider: {cfg.provider} / {model}",
@@ -66,7 +68,11 @@ def format_status() -> str:
         )
     )
     try:
-        actions = heartbeat.list_active()
+        actions = [
+            a
+            for a in heartbeat.list_active()
+            if visible is None or a.channel in visible
+        ]
         state = heartbeat.load_state()
     except Exception as e:
         log.exception("/status: heartbeat read failed")

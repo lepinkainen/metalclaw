@@ -8,7 +8,7 @@ Shape: cheap API poll → deterministic filters → model only when something su
 
 | File | Contents |
 |---|---|
-| `pipelines/__init__.py` | `REGISTRY: dict[str, Pipeline] = {"mail": mail.run}`; `Pipeline = Callable[[PipelineContext], Awaitable[Outcome]]`. The registry dispatches whole pipelines, never steps. |
+| `pipelines/__init__.py` | `REGISTRY: dict[str, Pipeline] = {"brief": brief.run, "mail": mail.run}`; `Pipeline = Callable[[PipelineContext], Awaitable[Outcome]]`. The registry dispatches whole pipelines, never steps. |
 | `pipelines/context.py` | `Outcome`, `Step`, `Trace`, `Ledger`, `PipelineContext`, `default_ask_model`. |
 | `pipelines/mail.py` | `run(ctx)`, `SOURCE = tools.mail.LEDGER_SOURCE` (`"mail"`), `TOOLS`, `SYSTEM`. |
 
@@ -36,6 +36,10 @@ Shape: cheap API poll → deterministic filters → model only when something su
 | `mark` | `ctx.ledger.mark("mail", emails, "delivered")`. | |
 
 Acknowledgment is **per batch**: `delivered` = the id was in a batch whose summary was delivered, `dismissed` = in a batch that got `HEARTBEAT_OK`. Neither claims per-mail mention. Both terminal.
+
+## `pipelines/brief.py` — morning brief
+
+Not a watcher: no ledger, never suppressed; the schedule decides. `_sources(cfg, today)` picks fetchers whose settings exist and whose tool `allowed_tools` permits (`home_location` → weather, `calendars`, `entsoe_api_key`, `school_lunch_url`); `_gather` runs them concurrently, one trace step each. A failed source goes into `unavailable` (names only, no error text) and the brief is still sent. No source configured → `ValueError`; every source failed → `RuntimeError` → heartbeat backoff and retry. `_payload` adds `day_type` (holiday from a `holiday: true` calendar), birthdays, and trims event descriptions to 200 chars. One `ask_model` call with `tools=frozenset()`. The stored run, payload included, joins the chat so replies have context. `heartbeat_interval_seconds` bounds how late it can be.
 
 ## Runner (`heartbeat.py`)
 

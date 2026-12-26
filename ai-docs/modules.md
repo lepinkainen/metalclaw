@@ -12,7 +12,7 @@ Per-module symbol map. `→` = imports. `←` = imported by.
 ## chat_loop.py — provider-agnostic loop
 
 - Public: `Session` (dataclass `chat_loop.py:146`: `system`, `history: list[Message]`, `scope: str | None`, private `_persisted: int`; classmethod `load(scope)` `:168`, staticmethod `reset(scope)` `:180`, `commit(work)` `:185`, `append_user`, `append_exchange`, `snapshot`), `new_session()`, `chat(session, on_tool_call=None) -> str`, `chat_via_escalation(session) -> str`, `run_turn(session, text, chat_call)` `:534`, `scoped_chat(scope, fn)` `:259`, `build_system_prompt(now) -> str` `:121`, `_parse_command` `:74`, `_split_thinking` `:59`, `_refresh_system_prompt(session)` `:217`, `_run_tool` `:274`, `_chat_with_provider(provider, session, ...)` `:309`, `_active_session` (ContextVar[Session | None]) `:248`, `current_scope` (ContextVar[str | None]) `:256`.
-- Constants: `_SYSTEM_PROMPT_BASE` (chat_loop.py:85), `_ESCALATION_HINT` (chat_loop.py:113), `_MEMORY_MUTATORS` (chat_loop.py:227; memory tools + `create_/cancel_heartbeat_action`).
+- Constants: `_CORE_RULES` and the other prompt parts joined by `_base_prompt()`, `_ESCALATION_HINT` (chat_loop.py:113), `_MEMORY_MUTATORS` (chat_loop.py:227; memory tools + `create_/cancel_heartbeat_action`).
 - Persistence: `Session.load` → `history_db.turns_load`; `commit` → `history_db.turns_append(scope, work.history[_persisted:])` then adopts `work`; `reset` → `history_db.turns_reset`. Scope `None` → in-memory only.
 - → `memory`, `config`, `messages`, `providers`, `registry`, `history` (imported as `history_db`), `heartbeat` (`format_now`, `summary`), `mcp_client`.
 

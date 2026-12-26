@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -9,6 +10,7 @@ import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -47,6 +49,7 @@ _ENV_OVERRIDES = {
     "WILMA_USERNAME": "wilma_username",
     "WILMA_PASSWORD": "wilma_password",
     "WILMA_TOTP_SECRET": "wilma_totp_secret",
+    "ENTSOE_API_KEY": "entsoe_api_key",
 }
 
 Provider = Literal["ollama", "litellm"]
@@ -112,11 +115,58 @@ class PipelineAction(BaseModel):
     id: str | None = None
 
 
+class FamilyMember(BaseModel):
+    """One ``family:`` entry. ``telegram_id`` maps group messages to ``name``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    birthday: date | None = None
+    telegram_id: int | None = None
+
+
+class CalendarFeed(BaseModel):
+    """One ``calendars:`` entry: a published iCal feed.
+
+    The URL usually contains a secret, so it must never be logged or returned.
+    ``holiday`` marks a public-holiday calendar.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    url: str
+    holiday: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def _http_url(cls, v: str) -> str:
+        if v.startswith("webcal://"):
+            v = "https://" + v.removeprefix("webcal://")
+        if not v.startswith(("https://", "http://")):
+            raise ValueError("calendar url must start with https:// or webcal://")
+        return v
+
+
 class Config(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     vault_path: Path
     memory_subdir: str = "Metalclaw/Memory"
+    # Instance identity. Unset keeps the built-in Metalclaw prompt.
+    persona: str | None = None
+    reply_language: str | None = None
+    home_location: str | None = None
+    family: tuple[FamilyMember, ...] = ()
+    # Tools the model and slash commands may use, by registry name (MCP tools
+    # included). None means all; an empty list means none.
+    allowed_tools: tuple[str, ...] | None = None
+    # Data sources. Each tool is offered only when its setting is present.
+    calendars: tuple[CalendarFeed, ...] = ()
+    entsoe_api_key: str | None = None
+    electricity_zone: str = "10YFI-1--------U"
+    school_lunch_url: str | None = None
+    school_lunch_name: str = "school"
     fastmail_api_token: str | None = None
     wilma_url: str | None = None
     wilma_username: str | None = None
@@ -128,6 +178,12 @@ class Config(BaseModel):
     # Sender allowlists; empty means nobody may use that frontend.
     telegram_allowed_users: tuple[int, ...] = ()
     discord_allowed_users: tuple[int, ...] = ()
+    # Group listening. None: groups work like private chats (allowed senders
+    # get an answer to every message). Set: the bot reads along in exactly
+    # these groups, answers any member who tags it, and ignores other groups.
+    telegram_groups: tuple[int, ...] | None = None
+    # Who may use control commands (/new, /status, ...). Empty: allowed senders.
+    telegram_admin_users: tuple[int, ...] = ()
     discord_heartbeat_channel: int | None = None
     ollama_url: str = "http://localhost:11434/api/chat"
     model: str = "gemma4:latest"
@@ -167,6 +223,8 @@ class Config(BaseModel):
     session_tool_result_replay_chars: int = 2000
     # Oldest whole turns are dropped until the replay fits this many chars.
     session_max_chars: int = 60000
+    # Delete stored conversations older than this many days. 0 keeps everything.
+    history_retention_days: int = Field(default=0, ge=0)
     mcp_servers: tuple[McpServer, ...] = ()
     # Watcher pipelines (ai-docs/mail-pipeline-plan.md): Fastmail labels whose
     # mail the code-first mail check drops before the model sees anything, the
@@ -174,7 +232,23 @@ class Config(BaseModel):
     mail_ignore_labels: tuple[str, ...] = ()
     mail_pipeline_max_batch: int = 50
     mail_pipeline_instructions: str = ""
+    # Morning brief pipeline: days after today to cover, and extra rules.
+    brief_days_ahead: int = Field(default=2, ge=0, le=14)
+    brief_instructions: str = ""
     heartbeat_pipelines: tuple[PipelineAction, ...] = ()
+
+    def visible_scopes(self, scope: str | None) -> frozenset[str] | None:
+        """Chats whose history and reminders ``scope`` may see; None = all.
+
+        With group listening on, several people talk to the bot, so nothing
+        from a private chat may surface in a group, or in a scheduled run
+        (scope None), which may post there. A private chat sees itself and
+        the groups.
+        """
+        if self.telegram_groups is None:
+            return None
+        groups = {f"telegram-{chat_id}" for chat_id in self.telegram_groups}
+        return frozenset(groups | ({scope} if scope else set()))
 
     @property
     def memory_dir(self) -> Path:
@@ -206,6 +280,7 @@ class Config(BaseModel):
     @field_validator(
         "discord_chat_channels",
         "telegram_allowed_users",
+        "telegram_admin_users",
         "discord_allowed_users",
         mode="before",
     )
@@ -221,6 +296,20 @@ class Config(BaseModel):
             return tuple(int(c) for c in v)
         except (TypeError, ValueError) as e:
             raise ValueError(msg) from e
+
+    @field_validator("telegram_groups", mode="before")
+    @classmethod
+    def _coerce_groups(cls, v: Any) -> tuple[int, ...] | None:
+        if v is None:
+            return None
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("telegram_groups must be a list of integer chat IDs")  # noqa: TRY004 pydantic validator
+        try:
+            return tuple(int(c) for c in v)
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                "telegram_groups must be a list of integer chat IDs"
+            ) from e
 
     @field_validator("discord_heartbeat_channel", mode="before")
     @classmethod

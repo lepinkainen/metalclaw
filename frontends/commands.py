@@ -12,6 +12,8 @@ import shlex
 from dataclasses import dataclass, field
 from typing import NoReturn
 
+from registry import is_tool_allowed
+
 # --- Cross-frontend slash-command registry ---
 #
 # Single source of truth for command name + descriptions. Drives:
@@ -34,6 +36,9 @@ class CommandSpec:
     short: str  # 1-line description for completer / Telegram BotCommand
     frontends: frozenset[str]
     aliases: tuple[str, ...] = field(default=())  # extra spellings users may type
+    # Built-in command that does the same job as this tool: refused when
+    # ``allowed_tools`` leaves the tool out.
+    tool: str | None = None
 
 
 COMMANDS: tuple[CommandSpec, ...] = (
@@ -69,36 +74,42 @@ COMMANDS: tuple[CommandSpec, ...] = (
         "/remember <key>=<value> — save a preference",
         "save a preference: <key>=<value>",
         ALL_FRONTENDS,
+        tool="set_user_preference",
     ),
     CommandSpec(
         "forget",
         "/forget <substring> — remove a memory entry",
         "remove a memory entry",
         ALL_FRONTENDS,
+        tool="forget_user_memory",
     ),
     CommandSpec(
         "memory",
         "/memory — show stored memory",
         "show stored long-term memory",
         ALL_FRONTENDS,
+        tool="get_user_memory",
     ),
     CommandSpec(
         "manual",
         "/manual [section] — show the user manual; /manual init to create it",
         "show the user manual ('init' to create)",
         ALL_FRONTENDS,
+        tool="read_manual",
     ),
     CommandSpec(
         "heartbeat",
         "/heartbeat — show heartbeat config; /heartbeat run to fire now",
         "show heartbeat config (or 'run' to fire now)",
         ALL_FRONTENDS,
+        tool="list_heartbeat_actions",
     ),
     CommandSpec(
         "big",
         "/big <query> — ask the escalation cloud model directly",
         "ask the escalation cloud model directly",
         ALL_FRONTENDS,
+        tool="escalate_to_big_model",
     ),
     CommandSpec(
         "add-tool",
@@ -185,9 +196,34 @@ def canonicalize(cmd: str) -> str | None:
     return spec.name if spec else None
 
 
+def is_command_allowed(cmd: str) -> bool:
+    """False for a command whose underlying tool ``allowed_tools`` blocks.
+
+    Tool commands (``TOOL_COMMANDS``) and built-in commands that mirror a tool
+    follow the allowlist, so neither is a way around it.
+    """
+    name = canonicalize(cmd) or cmd
+    if name in TOOL_COMMANDS:
+        return is_tool_allowed(TOOL_COMMANDS[name][0])
+    spec = _BY_ANY_NAME.get(name)
+    return spec is None or spec.tool is None or is_tool_allowed(spec.tool)
+
+
 def help_lines() -> list[str]:
     """Lines for /help across all frontends — built from COMMANDS."""
     return ["Available commands:", *[s.help_line for s in COMMANDS]]
+
+
+def help_text() -> str:
+    """The /help reply: only commands this instance allows."""
+    lines = [s.help_line for s in COMMANDS if is_command_allowed(s.name)]
+    return "\n".join(["Available commands:", *lines])
+
+
+def is_control_command(cmd: str) -> bool:
+    """True for commands that manage the bot rather than use one of its tools."""
+    name = canonicalize(cmd) or cmd
+    return name != "help" and name not in TOOL_COMMANDS
 
 
 def telegram_bot_commands() -> list[tuple[str, str]]:

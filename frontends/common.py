@@ -42,6 +42,9 @@ from frontends.commands import (
     format_weather_result,
     format_wilma_result,
     help_lines,
+    help_text,
+    is_command_allowed,
+    is_control_command,
     parse_mail_args,
     parse_search_args,
     parse_train_args,
@@ -93,7 +96,11 @@ __all__ = [
     "format_wilma_result",
     "has_pending_self_change",
     "help_lines",
+    "help_text",
+    "is_admin",
     "is_allowed_user",
+    "is_command_allowed",
+    "is_control_command",
     "parse_discord_scope",
     "parse_mail_args",
     "parse_search_args",
@@ -142,6 +149,14 @@ def is_allowed_user(frontend: str, user_id: int | None) -> bool:
         else cfg.discord_allowed_users
     )
     return user_id is not None and user_id in allowed
+
+
+def is_admin(user_id: int | None) -> bool:
+    """May this Telegram user run control commands?"""
+    admins = get_config().telegram_admin_users
+    if admins:
+        return user_id is not None and user_id in admins
+    return is_allowed_user(TELEGRAM, user_id)
 
 
 def telegram_scope(chat_id: int) -> str:
@@ -298,14 +313,21 @@ async def run_heartbeat(
         await send("\n".join([*lines, f"ledger read failed: {e}"]))
         return
 
-    if ledger.actions:
+    # The reply is read by everyone in the chat, so an admin's private
+    # reminders must not show up when the command is used in a group.
+    visible = cfg.visible_scopes(scope)
+    active = [a for a in ledger.actions if visible is None or a.channel in visible]
+    completed = [
+        c for c in ledger.completed if visible is None or c.get("channel") in visible
+    ]
+    if active:
         lines.append("active actions:")
-        lines.extend(_format_action_line(a) for a in ledger.actions)
+        lines.extend(_format_action_line(a) for a in active)
     else:
         lines.append("no active actions — ask the bot to schedule one")
 
-    if ledger.completed:
-        recent = ledger.completed[-5:]
+    if completed:
+        recent = completed[-5:]
         lines.append(f"recent completed (last {len(recent)}):")
         for c in recent:
             done_at = c.get("completed_at", "?")
@@ -392,8 +414,8 @@ async def run_text_turn(
     await send(clean_reply)
 
 
-async def run_status(send: SendFn) -> None:
-    await send(format_status())
+async def run_status(send: SendFn, scope: str | None = None) -> None:
+    await send(format_status(scope))
 
 
 async def run_usage(send: SendFn) -> None:
@@ -426,6 +448,10 @@ class Debouncer:
             old.cancel()
         self._timers[key] = asyncio.create_task(self._fire(key, delay))
         log.debug("debounce: key=%s buffered=%d delay=%.2fs", key, len(texts), delay)
+
+    def pending(self, key: Hashable) -> bool:
+        """True while text for ``key`` is buffered and not yet flushed."""
+        return key in self._pending
 
     async def _fire(self, key: Hashable, delay: float) -> None:
         await asyncio.sleep(delay)

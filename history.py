@@ -2,7 +2,7 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -331,7 +331,32 @@ def turns_count(session: str) -> int:
     return int(row[0])
 
 
-def search_messages(query: str, limit: int) -> list[tuple[str, str, str, str]]:
+def prune_before(cutoff: str) -> int:
+    """Delete conversation rows older than ``cutoff`` (UTC ISO timestamp).
+
+    The one place history is ever deleted, and only when the operator sets
+    ``history_retention_days``. One append shares one timestamp, so a tool call
+    and its results always go together. Returns the number of rows removed.
+    """
+    with _LOCK:
+        db = _conn()
+        try:
+            removed = db.execute("DELETE FROM turns WHERE ts < ?", (cutoff,)).rowcount
+            removed += db.execute(
+                "DELETE FROM messages WHERE ts < ?", (cutoff,)
+            ).rowcount
+            if _fts_available:
+                db.execute("DELETE FROM turns_fts WHERE ts < ?", (cutoff,))
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return removed
+
+
+def search_messages(
+    query: str, limit: int, sessions: Collection[str] | None = None
+) -> list[tuple[str, str, str, str]]:
     """Case-insensitive substring match over user text, assistant replies and
     tool results, newest first: ``(ts, session, role, content)``.
 
@@ -339,15 +364,21 @@ def search_messages(query: str, limit: int) -> list[tuple[str, str, str, str]]:
     excluded) and the legacy
     ``messages`` table from before it existed. Uses the ``turns_fts`` trigram
     index; queries under 3 characters (or no FTS5) scan with LIKE instead.
+    ``sessions`` limits the search to those conversations (None = all).
     """
+    only = ""
+    scope: tuple[str, ...] = ()
+    if sessions is not None:
+        scope = tuple(sessions)
+        only = f" AND session IN ({','.join('?' * len(scope))})"
     with _LOCK:
         db = _conn()  # initialises _fts_available on first use
         if _fts_available and len(query) >= 3:
             phrase = '"' + query.replace('"', '""') + '"'
             return db.execute(
                 "SELECT ts, session, role, content FROM turns_fts"
-                " WHERE turns_fts MATCH ? ORDER BY ts DESC LIMIT ?",
-                (phrase, limit),
+                f" WHERE turns_fts MATCH ?{only} ORDER BY ts DESC LIMIT ?",
+                (phrase, *scope, limit),
             ).fetchall()
         like = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return db.execute(
@@ -359,10 +390,10 @@ def search_messages(query: str, limit: int) -> list[tuple[str, str, str, str]]:
                     UNION ALL
                     SELECT ts, session, role, content FROM messages
                 )
-                WHERE content != '' AND content LIKE ? ESCAPE '\\'
+                WHERE content != '' AND content LIKE ? ESCAPE '\\'{only}
                 ORDER BY ts DESC LIMIT ?
                 """,
-            (f"%{like}%", limit),
+            (f"%{like}%", *scope, limit),
         ).fetchall()
 
 

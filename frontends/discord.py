@@ -16,7 +16,7 @@ from chat_loop import (
 )
 from config import get_config
 from frontends import common
-from registry import TOOLS
+from registry import get_tool
 
 log = logging.getLogger(__name__)
 
@@ -72,8 +72,6 @@ def _session_lock(channel_id: int) -> asyncio.Lock:
 
 
 _DISCORD_MAX_MESSAGE = 2000
-
-_DISCORD_HELP_TEXT = "\n".join(common.HELP_LINES)
 
 
 def _discord_scope_for(channel_id: int) -> str:
@@ -205,15 +203,17 @@ async def _discord_dispatch_command(
         len(args),
     )
 
-    if canon == "help":
-        await _discord_send(message.channel, _DISCORD_HELP_TEXT)
+    if not common.is_command_allowed(canon):
+        await _discord_send(message.channel, f"/{cmd} is not available here.")
+    elif canon == "help":
+        await _discord_send(message.channel, common.help_text())
     elif canon == "tools":
         cur = _discord_show_tools.get(channel_id, get_config().show_tool_calls)
         new, reply = common.parse_tools_arg(cur, args)
         _discord_show_tools[channel_id] = new
         await _discord_send(message.channel, reply)
     elif canon == "status":
-        await common.run_status(send)
+        await common.run_status(send, scope)
     elif canon == "usage":
         await common.run_usage(send)
     elif canon == "new":
@@ -261,7 +261,7 @@ async def _discord_dispatch_command(
         log.info(
             "discord: tool command /%s -> %s params=%.200s", cmd, tool_name, params
         )
-        tool_obj = TOOLS.get(tool_name)
+        tool_obj = get_tool(tool_name)
         if tool_obj is None:
             log.warning("discord: tool %s unavailable", tool_name)
             await _discord_send(message.channel, f"{tool_name} tool unavailable")
