@@ -39,7 +39,7 @@ Acknowledgment is **per batch**: `delivered` = the id was in a batch whose summa
 
 ## `pipelines/brief.py` — morning brief
 
-Not a watcher: no ledger, never suppressed; the schedule decides. `_sources(cfg, today)` picks fetchers whose settings exist (`home_location` → weather, `calendars`, `entsoe_api_key`, `school_lunch_url`); `_gather` runs them concurrently, one trace step each. A failed source goes into `unavailable` (names only, no error text) and the brief is still sent. No source configured → `ValueError`; every source failed → `RuntimeError` → heartbeat backoff and retry. `_payload` adds `day_type` (holiday from a `holiday: true` calendar), birthdays, and trims event descriptions to 200 chars. One `ask_model` call with `tools=frozenset()`. The stored run, payload included, joins the chat so replies have context. `heartbeat_interval_seconds` bounds how late it can be.
+Not a watcher: no ledger, never suppressed; the schedule decides. `_sources(cfg, today)` picks fetchers whose settings exist and whose tool `allowed_tools` permits (`home_location` → weather, `calendars`, `entsoe_api_key`, `school_lunch_url`); `_gather` runs them concurrently, one trace step each. A failed source goes into `unavailable` (names only, no error text) and the brief is still sent. No source configured → `ValueError`; every source failed → `RuntimeError` → heartbeat backoff and retry. `_payload` adds `day_type` (holiday from a `holiday: true` calendar), birthdays, and trims event descriptions to 200 chars. One `ask_model` call with `tools=frozenset()`. The stored run, payload included, joins the chat so replies have context. `heartbeat_interval_seconds` bounds how late it can be.
 
 ## Runner (`heartbeat.py`)
 

@@ -16,6 +16,7 @@ from typing import Any
 
 from config import Config, FamilyMember
 from pipelines.context import Outcome, PipelineContext
+from registry import is_tool_allowed
 from tools.calendars import list_calendar_events
 from tools.electricity import electricity_prices
 from tools.school_lunch import school_lunch
@@ -69,17 +70,17 @@ def _birthdays(family: tuple[FamilyMember, ...], today: date) -> list[dict[str, 
 
 
 def _sources(cfg: Config, today: date) -> dict[str, Callable[[], dict[str, Any]]]:
-    """The fetchers this instance has settings for."""
+    """The fetchers this instance has settings for and allows (``allowed_tools``)."""
     out: dict[str, Callable[[], dict[str, Any]]] = {}
     days = cfg.brief_days_ahead + 1
-    if home := cfg.home_location:
+    if (home := cfg.home_location) and is_tool_allowed("weather"):
         # met.no covers nine full days; the calendar may look further ahead.
         out["weather"] = lambda: weather(home, days=min(days, 9), hourly=True)
-    if cfg.calendars:
+    if cfg.calendars and is_tool_allowed("list_calendar_events"):
         out["calendar"] = lambda: list_calendar_events(today, days=days)
-    if cfg.entsoe_api_key:
+    if cfg.entsoe_api_key and is_tool_allowed("electricity_prices"):
         out["electricity"] = lambda: electricity_prices("today")
-    if cfg.school_lunch_url:
+    if cfg.school_lunch_url and is_tool_allowed("school_lunch"):
         out["school_lunch"] = lambda: school_lunch(today)
     return out
 

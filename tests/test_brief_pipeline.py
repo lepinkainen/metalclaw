@@ -89,6 +89,29 @@ def test_unconfigured_sources_are_left_out(run_brief):
     assert not {"calendar", "electricity", "school_lunch", "unavailable"} & set(data)
 
 
+@pytest.mark.parametrize(
+    ("tool", "source"),
+    [
+        ("weather", "weather"),
+        ("list_calendar_events", "calendar"),
+        ("electricity_prices", "electricity"),
+        ("school_lunch", "school_lunch"),
+    ],
+)
+def test_source_of_a_disallowed_tool_is_not_fetched(run_brief, tool, source):
+    names = {
+        "weather": "weather",
+        "list_calendar_events": "calendar",
+        "electricity_prices": "electricity",
+        "school_lunch": "school_lunch",
+    }
+    allowed = [n for n in names if n != tool]
+    _, asked, _ = run_brief(ALL | {"allowed_tools": allowed})
+    data = _payload(asked)
+    assert set(names.values()) & set(data) == set(names.values()) - {source}
+    assert "unavailable" not in data
+
+
 def test_failed_source_is_reported_and_brief_still_goes_out(run_brief):
     results = {
         "weather": RuntimeError("secret detail"),
