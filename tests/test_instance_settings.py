@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -13,7 +14,7 @@ import tools  # noqa: F401 registers the real tools
 from frontends import common
 from frontends import discord as dc
 from frontends import telegram as tg
-from messages import AssistantMessage, ToolCall
+from messages import AssistantMessage, ToolCall, ToolResultMessage
 from tools import manual
 
 
@@ -145,8 +146,8 @@ def test_blocked_command_is_refused_on_both_frontends(settings, monkeypatch):
     monkeypatch.setattr(tg, "_tg_reply", tg_reply)
     monkeypatch.setattr(dc, "_discord_send", dc_send)
     monkeypatch.setattr(common, "run_memory", leak)
-    update = SimpleNamespace(effective_chat=SimpleNamespace(id=1))
-    message = SimpleNamespace(channel=SimpleNamespace(id=2))
+    update = Mock(effective_chat=SimpleNamespace(id=1))
+    message = Mock(channel=SimpleNamespace(id=2))
     asyncio.run(tg._telegram_dispatch_command(update, "memory", ""))
     asyncio.run(dc._discord_dispatch_command(message, "memory", ""))
     assert sent == ["/memory is not available here."] * 2
@@ -167,11 +168,17 @@ def test_tool_not_offered_in_a_turn_cannot_run(settings, monkeypatch, count):
     )
     calls = tuple(ToolCall(f"c{i}", "hidden_tool", {"i": i}) for i in range(count))
     replies = iter([AssistantMessage("", tool_calls=calls), AssistantMessage("done")])
-    provider = SimpleNamespace(
-        name="fake", model="fake", chat_once=lambda *_: next(replies)
-    )
+
+    class _Provider:
+        name = "fake"
+
+        def chat_once(self, *_):
+            return next(replies)
+
     session = chat_loop.Session(system="s")
     session.append_user("x")
-    out = chat_loop._chat_with_provider(provider, session, only_tools=frozenset())
+    out = chat_loop._chat_with_provider(_Provider(), session, only_tools=frozenset())
     assert out == "done" and ran == []
-    assert "unknown tool" in session.history[2].content
+    result = session.history[2]
+    assert isinstance(result, ToolResultMessage)
+    assert "unknown tool" in result.content

@@ -5,14 +5,16 @@ it was written against the code before that feature existed.
 """
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 import chat_loop
 import config
 import history
-from chat_loop import scoped_chat
 from frontends import common
 from frontends import telegram as tg
 from messages import UserMessage
@@ -31,7 +33,7 @@ GROUP = -100123
 @pytest.fixture
 def turns(monkeypatch):
     """Texts that started a model turn, as ``(chat_id, text)``."""
-    seen: list[tuple[int, str]] = []
+    seen: list[tuple[int | None, str]] = []
 
     async def fake_turn(**kw):
         seen.append((common.parse_telegram_scope(kw["scope"]), kw["text"]))
@@ -86,7 +88,7 @@ def _update(text, *, uid=ALICE, chat=77, kind="private", reply_to=None):
 
 def _send(*updates, wait=0.0):
     async def run():
-        ctx = SimpleNamespace(bot=BOT, args=[])
+        ctx = Mock(bot=BOT, args=[])
         for u in updates:
             await tg._telegram_handle_message(u, ctx)
         await asyncio.sleep(wait)
@@ -95,7 +97,23 @@ def _send(*updates, wait=0.0):
 
 
 def _stored(chat=GROUP):
-    return [m.content for m in history.turns_load(f"telegram-{chat}")]
+    return _user_texts(f"telegram-{chat}")
+
+
+def _user_texts(scope):
+    messages = history.turns_load(scope)
+    texts = [m.content for m in messages if isinstance(m, UserMessage)]
+    assert len(texts) == len(messages)  # nothing but user messages is stored
+    return texts
+
+
+def _in_scope(scope: str | None, tool: Callable[[], Any]) -> Any:
+    """Call a tool as if the model had called it in that chat."""
+    token = chat_loop.current_scope.set(scope)
+    try:
+        return tool()
+    finally:
+        chat_loop.current_scope.reset(token)
 
 
 # --- without telegram_groups: unchanged behaviour ---
@@ -237,7 +255,7 @@ def test_background_waits_for_a_running_turn(settings, turns):
     settings(telegram_groups=[GROUP])
 
     async def run():
-        ctx = SimpleNamespace(bot=BOT, args=[])
+        ctx = Mock(bot=BOT, args=[])
         async with tg._chat_lock(GROUP):
             task = asyncio.create_task(tg._telegram_handle_message(_group("hey"), ctx))
             await asyncio.sleep(0.02)
@@ -309,8 +327,8 @@ def test_group_cannot_search_a_private_chat(settings):
         history.turns_append(scope, [UserMessage("the gift is a bicycle")])
 
     def surfaces(scope):
-        found = scoped_chat(scope, lambda: search_conversation_history("bicycle"))
-        short = scoped_chat(scope, lambda: search_conversation_history("is"))
+        found = _in_scope(scope, lambda: search_conversation_history("bicycle"))
+        short = _in_scope(scope, lambda: search_conversation_history("is"))
         assert {m["surface"] for m in short["matches"]} == {
             m["surface"] for m in found["matches"]
         }
@@ -330,7 +348,7 @@ def test_prune_removes_old_rows_from_store_and_search(monkeypatch):
     monkeypatch.setattr(history, "_now", lambda: "2026-03-01T00:00:00+00:00")
     history.turns_append("telegram-1", [UserMessage("new picnic")])
     assert history.prune_before("2026-02-01T00:00:00+00:00") == 1
-    assert [m.content for m in history.turns_load("telegram-1")] == ["new picnic"]
+    assert _user_texts("telegram-1") == ["new picnic"]
     assert [r[3] for r in history.search_messages("picnic", 10)] == ["new picnic"]
 
 
@@ -350,7 +368,7 @@ def test_private_reminders_stay_out_of_the_group(settings):
     group, private = f"telegram-{GROUP}", "telegram-77"
 
     def create(scope, prompt, channel=None):
-        return scoped_chat(
+        return _in_scope(
             scope,
             lambda: create_heartbeat_action(
                 kind="every", every=3600, prompt=prompt, channel=channel
@@ -358,7 +376,7 @@ def test_private_reminders_stay_out_of_the_group(settings):
         )
 
     def listed(scope):
-        out = scoped_chat(scope, list_heartbeat_actions)
+        out = _in_scope(scope, list_heartbeat_actions)
         return {a["prompt"] for a in out["active"]}
 
     settings(telegram_groups=[GROUP])
@@ -374,7 +392,7 @@ def test_private_reminders_stay_out_of_the_group(settings):
     assert "gift" in chat_loop.Session.load(private).system
 
     # The group can neither cancel it nor post into the private chat.
-    cancelled = scoped_chat(group, lambda: cancel_heartbeat_action(secret))
+    cancelled = _in_scope(group, lambda: cancel_heartbeat_action(secret))
     assert cancelled["status"] == "not_found"
     assert create(group, "hi", channel=private)["error"] == "channel_not_allowed"
     assert create(private, "party", channel=group)["status"] == "created"

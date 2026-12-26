@@ -10,7 +10,7 @@ import channels
 import config
 import heartbeat
 import history
-from messages import AssistantMessage
+from messages import AssistantMessage, UserMessage
 from pipelines import brief
 from pipelines.context import Ledger, Outcome, PipelineContext, Trace
 
@@ -179,7 +179,9 @@ def test_delivered_brief_joins_the_chat_history(cfg_file, write_config, monkeypa
     asyncio.run(heartbeat.run_tick(now=NOW))
     assert sent == [("telegram--100123", "Good morning, all.")]
     stored = history.turns_load("telegram--100123")
+    assert isinstance(stored[0], UserMessage)
     assert "sunny" in stored[0].content
+    assert isinstance(stored[-1], AssistantMessage)
     assert stored[-1].text == "Good morning, all."
     asyncio.run(heartbeat.run_tick(now=NOW))  # same day: not due again
     assert len(sent) == 1
