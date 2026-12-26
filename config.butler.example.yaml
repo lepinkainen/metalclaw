@@ -48,6 +48,9 @@ allowed_tools:
   - school_lunch
   - search_conversation_history
   - get_user_memory
+  - add_dated_note
+  - list_dated_notes
+  - remove_dated_note
   - add_user_fact
   - add_user_instruction
   - set_user_preference

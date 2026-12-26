@@ -18,6 +18,7 @@ from config import Config, FamilyMember
 from pipelines.context import Outcome, PipelineContext
 from registry import is_tool_allowed
 from tools.calendars import list_calendar_events
+from tools.dated_notes import notes_between
 from tools.electricity import electricity_prices
 from tools.school_lunch import school_lunch
 from tools.weather import weather
@@ -55,6 +56,8 @@ when rain or snow starts or stops, or when it crosses freezing.
 - School lessons: time and subject only, grouped under one heading per child.
 - School lunch: just the main and vegetarian meal names.
 - Electricity: the price range and when it is cheap or expensive, in one sentence.
+- `notes` are things the household asked to be reminded of. Mention every one under \
+its day, today's near the top.
 - If `unavailable` lists a source, say in one short sentence that it could not be \
 checked. Never present missing data as "nothing planned".
 - Format for a phone: `#` headings, **bold**, *italic* and `-` lists only. No \
@@ -167,6 +170,20 @@ async def run(ctx: PipelineContext) -> Outcome:
     system = SYSTEM
     if cfg.brief_instructions:
         system += "\n\nHousehold's own rules for the brief:\n" + cfg.brief_instructions
+    if is_tool_allowed("add_dated_note"):
+        with ctx.trace.step("notes") as st:
+            last = now.date() + timedelta(days=cfg.brief_days_ahead)
+            try:
+                notes = await asyncio.to_thread(
+                    notes_between, now.date(), last, ctx.channel
+                )
+            except Exception as e:
+                log.exception("brief: reading notes failed")
+                st.set_note(f"failed: {type(e).__name__}")
+                failed.append("notes")
+            else:
+                if notes:
+                    data["notes"] = notes
     payload = _payload(cfg, now, data, failed)
     with ctx.trace.step("model") as st:
         reply = await ctx.ask_model(

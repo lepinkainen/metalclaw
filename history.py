@@ -5,6 +5,7 @@ import threading
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from config import xdg_data_dir
 from messages import Message, message_from_dict, message_to_dict
@@ -117,6 +118,19 @@ def _init(path: Path) -> sqlite3.Connection:
         "CREATE INDEX IF NOT EXISTS pipeline_runs_pipeline_started"
         " ON pipeline_runs (pipeline, started_at)"
     )
+    # Notes about a day, for the morning brief. ``session`` is the chat the note
+    # was added in; it decides who may see it. Days are ISO dates, inclusive.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS dated_notes (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            session    TEXT NOT NULL,
+            first_day  TEXT NOT NULL,
+            last_day   TEXT NOT NULL,
+            text       TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            removed_at TEXT
+        )
+    """)
     conn.commit()
     _init_fts(conn)
     return conn
@@ -332,7 +346,7 @@ def turns_count(session: str) -> int:
 
 
 def prune_before(cutoff: str) -> int:
-    """Delete conversation rows older than ``cutoff`` (UTC ISO timestamp).
+    """Delete conversation rows and dated notes older than ``cutoff`` (UTC ISO timestamp).
 
     The one place history is ever deleted, and only when the operator sets
     ``history_retention_days``. One append shares one timestamp, so a tool call
@@ -347,6 +361,11 @@ def prune_before(cutoff: str) -> int:
             ).rowcount
             if _fts_available:
                 db.execute("DELETE FROM turns_fts WHERE ts < ?", (cutoff,))
+            # A note is old once its day has passed, whenever it was written.
+            removed += db.execute(
+                "DELETE FROM dated_notes WHERE last_day < ? OR removed_at < ?",
+                (cutoff[:10], cutoff),
+            ).rowcount
             db.commit()
         except Exception:
             db.rollback()
@@ -752,3 +771,66 @@ def pipeline_runs_recent(pipeline: str, limit: int = 10) -> list[PipelineRunRow]
             )
             .fetchall()
         )
+
+
+# --- dated notes (morning brief) ---
+
+
+class DatedNote(NamedTuple):
+    id: int
+    first_day: str
+    last_day: str
+    text: str
+
+
+def _session_filter(sessions: Collection[str] | None) -> tuple[str, tuple[str, ...]]:
+    """SQL condition and parameters for "one of these chats" (None = any)."""
+    if sessions is None:
+        return "", ()
+    return f" AND session IN ({','.join('?' * len(sessions))})", tuple(sessions)
+
+
+def dated_note_add(session: str, first_day: str, last_day: str, text: str) -> DatedNote:
+    with _LOCK:
+        db = _conn()
+        cur = db.execute(
+            "INSERT INTO dated_notes (session, first_day, last_day, text, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (session, first_day, last_day, text, _now()),
+        )
+        db.commit()
+    assert cur.lastrowid is not None
+    return DatedNote(cur.lastrowid, first_day, last_day, text)
+
+
+def dated_notes(
+    first_day: str, last_day: str, sessions: Collection[str] | None = None
+) -> list[DatedNote]:
+    """Notes touching the inclusive range, oldest day first."""
+    only, params = _session_filter(sessions)
+    with _LOCK:
+        rows = (
+            _conn()
+            .execute(
+                "SELECT id, first_day, last_day, text FROM dated_notes"
+                f" WHERE removed_at IS NULL AND last_day >= ? AND first_day <= ?{only}"
+                " ORDER BY first_day, id",
+                (first_day, last_day, *params),
+            )
+            .fetchall()
+        )
+    return [DatedNote(*r) for r in rows]
+
+
+def dated_note_remove(note_id: int, sessions: Collection[str] | None = None) -> bool:
+    """Mark a note removed. False if it is unknown, removed or in another chat."""
+    only, params = _session_filter(sessions)
+    with _LOCK:
+        db = _conn()
+        cur = db.execute(
+            "UPDATE dated_notes SET removed_at = ?"
+            f" WHERE id = ? AND removed_at IS NULL{only}",
+            (_now(), note_id, *params),
+        )
+        db.commit()
+    return cur.rowcount > 0
