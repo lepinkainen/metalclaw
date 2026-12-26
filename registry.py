@@ -1,11 +1,18 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
 log = logging.getLogger(__name__)
+
+
+class _ToolFunction(Protocol):
+    __name__: str
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
 
 _EMPTY_PARAMETERS: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
 
@@ -88,7 +95,7 @@ def tool(
     other parallel-safe calls from the same model round (never sent to providers)."""
     parameters = _schema_from_model(args) if args is not None else _EMPTY_PARAMETERS
 
-    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+    def decorator[F: _ToolFunction](func: F) -> F:
         TOOLS[func.__name__] = Tool(
             func=func,
             schema={

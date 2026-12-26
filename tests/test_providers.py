@@ -348,6 +348,7 @@ def test_active_session_snapshot_includes_completed_exchanges_mid_turn():
         AssistantMessage,
         ToolResultMessage,
     ]
+    assert isinstance(second.history[-1], ToolResultMessage)
     assert second.history[-1].name == "roll_die"
     assert _active_session.get() is None
 

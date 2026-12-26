@@ -484,7 +484,7 @@ def _parse_legacy_state(raw: Any) -> list[history_db.HeartbeatStateRow]:
             row = rows.setdefault(str(k), [str(k), None, 0, None, migrated_at, meta])
             row[2] = count
             row[3] = last_failed
-    return [tuple(r) for r in rows.values()]  # type: ignore[misc]
+    return [tuple(r) for r in rows.values()]
 
 
 def _migrate_legacy_state_file() -> None:

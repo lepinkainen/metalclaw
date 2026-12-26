@@ -142,13 +142,16 @@ def test_prompt_caching_flag_off_disables_for_claude(patched_completion):
 def test_get_provider_threads_prompt_caching_from_config(cfg_file, write_config):
     import config
     from providers import get_provider
+    from providers.litellm_provider import LiteLLMProvider
 
     write_config(cfg_file, provider="litellm", litellm_prompt_caching=False)
     config.reset_cache()
-    assert get_provider("litellm").prompt_caching is False  # type: ignore[attr-defined]
+    provider = get_provider("litellm")
+    assert isinstance(provider, LiteLLMProvider) and provider.prompt_caching is False
     write_config(cfg_file, provider="litellm")
     config.reset_cache()
-    assert get_provider("litellm").prompt_caching is True  # type: ignore[attr-defined]
+    provider = get_provider("litellm")
+    assert isinstance(provider, LiteLLMProvider) and provider.prompt_caching is True
 
 
 def test_prompt_caching_leaves_volatile_system_tail_uncached(patched_completion):

@@ -26,17 +26,19 @@ def jm(monkeypatch):
     monkeypatch.setattr(
         mail, "_fm_session", lambda: {"api_url": "u", "account_id": "a", "token": "t"}
     )
-    st = {"mbs": [dict(m) for m in RAW], "calls": [], "n": 0}
+    st = {"mbs": [dict(m) for m in RAW], "calls": []}
+    n = 0
 
     def post(url, headers, json):
+        nonlocal n
         call = json["methodCalls"][0]
         st["calls"].append(call)
         if call[0] == "Mailbox/get":
             return _Resp({"list": st["mbs"]})
         if call[0] == "Mailbox/set":
             c = call[1]["create"]["c"]
-            st["n"] += 1
-            new = {"id": f"n{st['n']}", "name": c["name"], "parentId": c["parentId"]}
+            n += 1
+            new = {"id": f"n{n}", "name": c["name"], "parentId": c["parentId"]}
             st["mbs"].append(new)
             return _Resp({"created": {"c": {"id": new["id"]}}})
         return _Resp({"notUpdated": {"bad": {"description": "nope"}}})
@@ -152,7 +154,7 @@ def test_method_error_raises(jm, monkeypatch):
                     },
                 },
             )()
-        return orig(url, headers, json)
+        return orig(url, headers=headers, json=json)
 
     monkeypatch.setattr(mail.HTTP, "post", post)
     with pytest.raises(ValueError, match="accountReadOnly"):

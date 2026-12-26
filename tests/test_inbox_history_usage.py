@@ -170,6 +170,7 @@ def test_debouncer_message_during_flush_starts_new_turn():
 def test_telegram_debounces_messages_into_one_turn(cfg_file, write_config, monkeypatch):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
+    from unittest.mock import Mock
 
     from frontends import telegram as tg
 
@@ -204,7 +205,7 @@ def test_telegram_debounces_messages_into_one_turn(cfg_file, write_config, monke
         )
 
     async def run():
-        ctx = SimpleNamespace(bot=None)
+        ctx = Mock(bot=None)
         await tg._telegram_handle_message(upd(1, "Remind me to buy this"), ctx)
         await tg._telegram_handle_message(upd(2, "https://store.example/game"), ctx)
         await asyncio.sleep(0.2)

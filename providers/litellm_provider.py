@@ -148,6 +148,11 @@ class LiteLLMProvider:
         t0 = time.monotonic()
         try:
             resp = litellm.completion(**kwargs)
+            choices = getattr(resp, "choices", None)
+            if not choices:
+                raise TypeError(
+                    "Expected a synchronous, non-streaming LiteLLM response"
+                )
         except Exception:
             log.exception(
                 "litellm request failed after %.2fs model=%s",
@@ -163,7 +168,7 @@ class LiteLLMProvider:
         log.info(
             "litellm response latency=%.2fs finish_reason=%s prompt_tokens=%s completion_tokens=%s cost_usd=%s",
             time.monotonic() - t0,
-            getattr(resp.choices[0], "finish_reason", None),
+            getattr(choices[0], "finish_reason", None),
             getattr(usage, "prompt_tokens", None),
             getattr(usage, "completion_tokens", None),
             f"{cost:.6f}" if cost is not None else None,
@@ -181,7 +186,7 @@ class LiteLLMProvider:
                 getattr(usage, "prompt_tokens", None),
             )
         log.debug("litellm raw response: %.500s", resp)
-        msg = resp.choices[0].message
+        msg = choices[0].message
 
         tool_calls: list[ToolCall] = []
         for tc in getattr(msg, "tool_calls", None) or []:

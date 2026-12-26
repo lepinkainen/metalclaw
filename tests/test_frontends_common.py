@@ -284,7 +284,7 @@ def _run_text_turn(send, typing, on_tool, scope="telegram-1"):
             text="hi",
             send=send,
             typing=typing,
-            on_tool=on_tool,  # type: ignore[arg-type]
+            on_tool=on_tool,
         )
     )
 

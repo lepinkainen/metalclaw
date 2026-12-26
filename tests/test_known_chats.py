@@ -2,6 +2,7 @@
 
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import history
 from frontends import discord as dc
@@ -91,13 +92,13 @@ def test_telegram_channel_active_scopes_from_table(monkeypatch):
     monkeypatch.setattr(tg, "_known_chats", set())
     tg._remember_chat(1)
     tg._remember_chat(2)
-    ch = tg._TelegramChannel(app=None)  # type: ignore[arg-type]
+    ch = tg._TelegramChannel(app=Mock())
     assert set(ch.active_scopes()) == {"telegram-1", "telegram-2"}
 
 
 def test_discord_remember_channel_persists_and_reloads(monkeypatch):
     monkeypatch.setattr(dc, "_known_discord_channels", set())
-    msg = SimpleNamespace(
+    msg = Mock(
         channel=SimpleNamespace(id=4242, name="general"),
         guild=SimpleNamespace(id=1, name="Guild"),
         author="riku#0",

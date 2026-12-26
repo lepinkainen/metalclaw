@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -190,10 +189,13 @@ def _ctx(
     labels=(),
     instructions="",
 ):
-    cfg = SimpleNamespace(
-        mail_ignore_labels=tuple(labels),
-        mail_pipeline_max_batch=max_batch,
-        mail_pipeline_instructions=instructions,
+    cfg = config.Config.model_validate(
+        {
+            "vault_path": "vault",
+            "mail_ignore_labels": tuple(labels),
+            "mail_pipeline_max_batch": max_batch,
+            "mail_pipeline_instructions": instructions,
+        }
     )
     calls = {"asked": [], "delivered": []}
 
@@ -207,7 +209,7 @@ def _ctx(
             await deliver(text)
 
     ctx = PipelineContext(
-        config=cfg,  # type: ignore[arg-type]
+        config=cfg,
         now=datetime.now(UTC),
         channel="telegram-1",
         trace=Trace(),
@@ -436,8 +438,10 @@ def test_run_tick_dispatches_pipeline_and_records_trace(hb_cfg, monkeypatch):
     # unknown pipeline name → failure + backoff, not a crash
     assert replies.get("custom") is None
     st = heartbeat.get_state("custom")
+    assert st is not None
     assert st.failure_count == 1 and "unknown pipeline" in st.meta["last_error"]
     ok = heartbeat.get_state("pipeline-mail")
+    assert ok is not None
     assert ok.failure_count == 0 and ok.meta["last_outcome"] == "delivered"
     assert ok.meta["pipeline"] == "mail"
     runs = {r[1]: r for r in history.pipeline_runs_latest()}
@@ -459,6 +463,7 @@ def test_run_tick_pipeline_exception_writes_failed_trace_and_backs_off(
     t0 = datetime.now(UTC)
     asyncio.run(heartbeat.run_tick(now=t0))
     st = heartbeat.get_state("pipeline-mail")
+    assert st is not None
     assert st.failure_count == 1
     row = history.pipeline_runs_recent("mail")[0]
     assert row[5] == "failed" and row[6] == "ConnectionError: jmap down"
@@ -527,11 +532,14 @@ def test_delivered_pipeline_run_joins_the_chat_scope(hb_cfg, monkeypatch):
     with _mail_pipeline_stub(monkeypatch, deliver=True):
         asyncio.run(heartbeat.run_tick())
     msgs = history.turns_load("tg-1")
+    assert isinstance(msgs[0], messages.UserMessage)
     assert msgs[0].content.startswith(
         "[Automatic scheduled run pipeline-mail, not typed"
     )
     assert msgs[0].content.endswith("u: mail")
     assert msgs[-1] == AssistantMessage("Invoice due.")  # what was delivered
+    assert isinstance(msgs[1], AssistantMessage)
+    assert isinstance(msgs[2], ToolResultMessage)
     messages.validate_exchange(msgs[1], [msgs[2]])
     assert chat_loop.Session.load("tg-1").history == msgs
     assert history.search_messages("Invoice 4711", 5)
@@ -558,7 +566,8 @@ def test_raise_after_deliver_still_stores_in_chat_scope(hb_cfg, monkeypatch):
         asyncio.run(heartbeat.run_tick())
     assert history.turns_load("tg-1")[-1] == AssistantMessage("Invoice due.")
     assert history.turns_load("heartbeat-pipeline-mail") == []
-    assert heartbeat.get_state("pipeline-mail").failure_count == 1
+    state = heartbeat.get_state("pipeline-mail")
+    assert state is not None and state.failure_count == 1
     assert history.pipeline_runs_latest()
 
 
@@ -572,4 +581,5 @@ def test_raise_from_notify_stores_only_in_heartbeat_scope(hb_cfg, monkeypatch):
         asyncio.run(heartbeat.run_tick())
     assert history.turns_load("tg-1") == []
     assert len(history.turns_load("heartbeat-pipeline-mail")) == 4
-    assert heartbeat.get_state("pipeline-mail").failure_count == 1
+    state = heartbeat.get_state("pipeline-mail")
+    assert state is not None and state.failure_count == 1

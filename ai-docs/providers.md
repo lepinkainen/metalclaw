@@ -55,7 +55,7 @@ class Provider(Protocol):
     name: str
 
     def chat_once(
-        history: Sequence[Message], tools: list[dict], system: str
+        self, history: Sequence[Message], tools: list[dict], system: str, /
     ) -> AssistantMessage: ...
 ```
 

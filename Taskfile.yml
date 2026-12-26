@@ -5,7 +5,7 @@ tasks:
     cmds:
       - uv run ruff check . --quiet --fix
       - uv run ruff format . --quiet
-      - uv run mypy . --no-error-summary
+      - uv run ty check
       - |
         if command -v gitleaks >/dev/null 2>&1; then
           gitleaks dir . --config .gitleaks.toml --no-banner --log-level error
@@ -24,7 +24,7 @@ tasks:
       - uv run ruff check .
       - uv run ruff format --check .
       - gitleaks dir . --config .gitleaks.toml --no-banner --log-level error
-      - uv run mypy .
+      - uv run ty check
       - task: test-ci
       - uv run python -c "import bot, tools, registry, self_change, memory, config, mcp_client, heartbeat_schedule"
   test-ci:

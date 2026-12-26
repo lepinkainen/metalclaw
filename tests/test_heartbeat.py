@@ -1196,11 +1196,14 @@ def test_delivered_action_run_joins_the_chat_scope(cfg):
         asyncio.run(heartbeat.run_tick())
     sent = ch.calls[0][1]
     msgs = history.turns_load("cli")
+    assert isinstance(msgs[0], messages.UserMessage)
     assert msgs[0].content.startswith(
         f"[Automatic scheduled run {action_id}, not typed"
     )
     assert msgs[0].content.endswith("check mail")
     assert msgs[-1] == AssistantMessage(sent)  # what the user received
+    assert isinstance(msgs[1], AssistantMessage)
+    assert isinstance(msgs[2], ToolResultMessage)
     messages.validate_exchange(msgs[1], [msgs[2]])
     assert chat_loop.Session.load("cli").history == msgs
     assert history.turns_load(f"heartbeat-{action_id}") == []
@@ -1231,4 +1234,5 @@ def test_store_failure_does_not_fail_or_resend(cfg):
     ):
         asyncio.run(heartbeat.run_tick())
     assert len(ch.calls) == 1
-    assert heartbeat.get_state(action_id).failure_count == 0
+    state = heartbeat.get_state(action_id)
+    assert state is not None and state.failure_count == 0

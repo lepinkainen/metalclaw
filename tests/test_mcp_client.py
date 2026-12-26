@@ -11,7 +11,7 @@ import mcp_client
 import registry
 from chat_loop import Session, _chat_with_provider
 from config import McpServer
-from messages import UserMessage
+from messages import ToolResultMessage, UserMessage
 from providers.base import AssistantMessage, ToolCall
 
 srv = MCPServer("fake")
@@ -51,7 +51,9 @@ def mcp(monkeypatch):
 
 
 def _srv(**kw) -> McpServer:
-    return McpServer(**{"name": "t", "transport": "http", "url": "http://x/mcp"} | kw)
+    return McpServer.model_validate(
+        {"name": "t", "transport": "http", "url": "http://x/mcp"} | kw
+    )
 
 
 def test_register_and_call(mcp):
@@ -113,7 +115,7 @@ def test_failed_server_isolated(mcp, monkeypatch):
 def test_missing_env_var_marks_server_down(monkeypatch):
     monkeypatch.delenv("NOPE_X", raising=False)
     try:
-        mcp_client.start([_srv(headers={"A": "Bearer ${NOPE_X}"})])  # real _transport
+        mcp_client.start((_srv(headers={"A": "Bearer ${NOPE_X}"}),))  # real _transport
         st = mcp_client.status()[0]
         assert st["status"] == "down" and "NOPE_X" in st["error"]
     finally:
@@ -167,7 +169,8 @@ def test_chat_loop_end_to_end(mcp):
 
     session = Session(history=[UserMessage("3+4")])
     assert _chat_with_provider(Stub(), session) == "7"
-    assert '"result": 7' in session.history[-2].content  # the tool result
+    assert isinstance(session.history[-2], ToolResultMessage)
+    assert '"result": 7' in session.history[-2].content
 
 
 def test_schema_mapping():
@@ -191,14 +194,16 @@ def test_convert_result():
             types.ImageContent(type="image", data="AAAA", mime_type="image/png"),
         ]
     )
-    assert (
-        mcp_client._convert_result(s, r)["result"]
-        == "hi\n[image image/png, 4 bytes omitted]"
-    )
+    converted = mcp_client._convert_result(s, r)
+    assert isinstance(converted, dict)
+    assert converted["result"] == "hi\n[image image/png, 4 bytes omitted]"
     r = types.CallToolResult(content=[], structured_content={"result": "plain"})
-    assert mcp_client._convert_result(s, r)["result"] == "plain"
+    converted = mcp_client._convert_result(s, r)
+    assert isinstance(converted, dict) and converted["result"] == "plain"
     r = types.CallToolResult(content=[], structured_content={"k": "v" * 30_000})
-    assert mcp_client._convert_result(s, r)["result"].startswith('{"k": "vvv')
+    converted = mcp_client._convert_result(s, r)
+    assert isinstance(converted, dict)
+    assert converted["result"].startswith('{"k": "vvv')
 
 
 def test_config_validation(cfg_file, write_config):

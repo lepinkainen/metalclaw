@@ -76,9 +76,12 @@ class AssistantMessage:
     tool_calls: tuple[ToolCall, ...] = ()
     usage: Usage | None = field(default=None, compare=False)
 
-    def __post_init__(self) -> None:
-        # Accept any sequence for ergonomics; store an immutable tuple.
-        object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
+    def __init__(
+        self, text: str, tool_calls: Sequence[ToolCall] = (), usage: Usage | None = None
+    ) -> None:
+        object.__setattr__(self, "text", text)
+        object.__setattr__(self, "tool_calls", tuple(tool_calls))
+        object.__setattr__(self, "usage", usage)
 
 
 @dataclass(frozen=True)

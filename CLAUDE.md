@@ -30,7 +30,7 @@ Metalclaw is a single-user chatbot that talks to an LLM provider — Ollama (def
 
 ```
 task build        # Import-check all modules
-task lint         # ruff check . + ruff format . + mypy . + optional gitleaks scan
+task lint         # ruff check . + ruff format . + ty check + optional gitleaks scan
 task test         # pytest -q
 task run          # uv run python bot.py  (Telegram + Discord + heartbeat, headless; Ctrl-C exits)
 uv run python bot.py                # same; each frontend starts only if its token is set, at least one is required

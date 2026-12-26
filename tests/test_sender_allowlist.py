@@ -2,6 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -82,8 +83,8 @@ def _dc_message(user_id, text="hello"):
     )
 
 
-_DC_CLIENT = SimpleNamespace(user=SimpleNamespace(id=999))
-_CTX = SimpleNamespace(bot=None, args=[])
+_DC_CLIENT = Mock(user=SimpleNamespace(id=999))
+_CTX = Mock(bot=None, args=[])
 
 
 # --- helper ---------------------------------------------------------------

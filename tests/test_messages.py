@@ -70,8 +70,7 @@ def test_session_append_exchange_commits_in_order_or_not_at_all():
 def test_assistant_message_is_frozen_and_normalises_tool_calls():
     am = AssistantMessage(text="x", tool_calls=[_call("a")])
     assert am.tool_calls == (_call("a"),)
-    with pytest.raises(AttributeError):
-        am.text = "y"  # type: ignore[misc]
+    pytest.raises(AttributeError, setattr, am, "text", "y")
     # usage never affects equality
     from messages import Usage
 

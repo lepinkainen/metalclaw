@@ -105,7 +105,8 @@ Pass to `_chat_with_provider(stub, Session(history=[UserMessage("hi")]))` (scope
 
 ## CI gates (`task test` + `task lint` + `task build`)
 
-- `task lint` — `ruff check . --fix` + `ruff format .` + `mypy .` + optional gitleaks (autofixing; `task build-ci` is the non-mutating variant).
+- `task lint` — `ruff check . --fix` + `ruff format .` + `ty check` + optional gitleaks (autofixing; `task build-ci` is the non-mutating variant).
+- `uv run ty check` checks source and tests. Editors can launch the language server with `uv run ty server` from the repo root.
 - `task build` — runs `lint` + `test`, then an import smoke test (`python -c "import bot, tools, registry, self_change, memory, config, mcp_client"`). **Doesn't import providers/frontends directly** (though `bot` pulls the frontends in). If you break import elsewhere, run `task test` too.
 - `task test` — full suite, suppresses output unless failure.
 - `task run` — `uv run python bot.py` (the old `task daemon` / `--daemon`).

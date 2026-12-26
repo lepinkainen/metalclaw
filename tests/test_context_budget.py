@@ -60,6 +60,7 @@ def test_elide_helper_preserves_length_and_ids():
     out, removed = _elide_tool_results(msgs, 10)
     assert len(out) == len(msgs)
     assert removed == 40
+    assert isinstance(out[2], ToolResultMessage)
     assert out[2].call_id == "c1" and out[2].name == "read_note"
     assert (
         out[2].content.startswith("x" * 10) and "truncated 40 chars" in out[2].content
@@ -87,19 +88,19 @@ def test_load_elides_but_db_keeps_full_result(cfg_file, write_config, sys_prompt
     assert "truncated" in result.content
     assert len(result.content) < 2200
     assert session.history_trimmed is False
-    assert history.turns_load("telegram-1")[2].content == big
+    assert history.turns_load("telegram-1")[2] == _round("c1", big)[1]
 
     session.append_user("thanks")
     _chat_with_provider(_Provider([AssistantMessage("np")]), session)
     assert history.turns_count("telegram-1") == 6
-    assert history.turns_load("telegram-1")[2].content == big
+    assert history.turns_load("telegram-1")[2] == _round("c1", big)[1]
 
 
 def test_load_replays_full_result_when_disabled(cfg_file, write_config, sys_prompt):
     write_config(cfg_file, session_tool_result_replay_chars=0)
     big = "y" * 10_000
     history.turns_append("telegram-2", [UserMessage("read"), *_round("c1", big)])
-    assert Session.load("telegram-2").history[2].content == big
+    assert Session.load("telegram-2").history[2] == _round("c1", big)[1]
 
 
 # --- #55: replay bounded by total characters ---
@@ -139,6 +140,8 @@ def test_trim_keeps_tool_round_whole():
     kept, dropped = _trim_to_char_budget(msgs, 800)
     assert dropped == 4
     assert kept[0] == UserMessage("u2")
+    assert isinstance(kept[1], AssistantMessage)
+    assert isinstance(kept[2], ToolResultMessage)
     validate_exchange(kept[1], [kept[2]])
 
 

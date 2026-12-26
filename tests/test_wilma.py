@@ -379,10 +379,8 @@ def test_parse_timestamp_short_date_and_published_prefix():
     assert dt is not None and (dt.month, dt.day) == (9, 27)
     assert dt.year in (today.year, today.year - 1)
     assert (dt.date() - today.date()).days <= 180
-    assert (
-        wilma.parse_timestamp("Julkaistu 7.10.2025").isoformat()
-        == "2025-10-07T00:00:00+03:00"
-    )
+    dt = wilma.parse_timestamp("Julkaistu 7.10.2025")
+    assert dt is not None and dt.isoformat() == "2025-10-07T00:00:00+03:00"
     assert wilma.parse_timestamp("31.2.") is None
 
 

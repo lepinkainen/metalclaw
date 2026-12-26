@@ -6,7 +6,7 @@ import logging
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ _BUSY = threading.Lock()
 
 
 @contextlib.contextmanager
-def busy_slot() -> Iterator[None]:
+def busy_slot() -> Generator[None]:
     """Hold the process-wide self-modification slot; non-blocking.
 
     Raises ``SelfModificationBusy`` immediately when another run holds it.

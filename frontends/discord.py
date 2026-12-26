@@ -4,7 +4,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Iterable
-from typing import cast
+from typing import Protocol, cast
 
 import discord
 
@@ -121,11 +121,17 @@ def _send_for(channel: discord.abc.Messageable) -> common.SendFn:
     return _send
 
 
+class _ChannelResolver(Protocol):
+    def get_channel(self, channel_id: int, /) -> object | None: ...
+
+    async def fetch_channel(self, channel_id: int, /) -> object: ...
+
+
 class _DiscordChannel:
     name = "discord"
 
     def __init__(
-        self, client: discord.Client, heartbeat_channel_id: int | None
+        self, client: _ChannelResolver, heartbeat_channel_id: int | None
     ) -> None:
         self._client = client
         self._heartbeat_channel_id = heartbeat_channel_id

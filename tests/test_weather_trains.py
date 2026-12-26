@@ -188,6 +188,7 @@ def test_departures_sorted_by_time_and_line_filter_fetches_wide(
     out = trains.train_departures("Helsinki", count=2, line="z")
 
     live_params = next(p for u, p in http.calls if "live-trains" in u)
+    assert live_params is not None
     assert live_params["departing_trains"] == trains._LINE_FILTER_FETCH
     assert [d["train_number"] for d in out["departures"]] == [8901, 8725]
 
@@ -201,5 +202,6 @@ def test_departures_without_filter_sorted(monkeypatch, no_station_cache):
     monkeypatch.setattr(trains, "HTTP", http)
     out = trains.train_departures("Helsinki", count=2)
     live_params = next(p for u, p in http.calls if "live-trains" in u)
+    assert live_params is not None
     assert live_params["departing_trains"] == 2
     assert [d["train_number"] for d in out["departures"]] == [2, 1]

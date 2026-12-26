@@ -22,4 +22,5 @@ class Provider(Protocol):
         history: Sequence[Message],
         tools: list[dict],
         system: str,
+        /,
     ) -> AssistantMessage: ...
